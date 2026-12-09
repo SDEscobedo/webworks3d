@@ -6,9 +6,14 @@ const MUTE_KEY = 'webworks3d.asteroidMiner.muted';
 const MASTER_LEVEL = 0.32;
 const MAX_VOICES = 14; // all one-shot sounds together
 const MAX_BREAKS = 4; // concurrent rock-break sounds
-const PULSE_TONES = [87.31, 65.41]; // F2, C2: low two-tone beat
-const PULSE_SLOW = 1.05; // seconds between beats with a full field
-const PULSE_FAST = 0.26; // ... with one small rock left
+// Background pulse: a soft, quiet sine beat that only plays near the end of
+// a wave (remaining rock mass below PULSE_THRESHOLD of the wave's start).
+const PULSE_TONES = [174.61, 130.81]; // F3, C3: two-tone sine beat
+const PULSE_THRESHOLD = 0.3;
+const PULSE_SLOW = 1.1; // seconds between beats at the threshold
+const PULSE_FAST = 0.5; // ... with the last rock left (kept unhurried)
+const PULSE_PEAK = 0.16; // well below the effects (laser 0.13 square, breaks 0.55-0.9)
+const PULSE_FADE_BEATS = 3; // fade in over the first beats
 
 function readMuted() {
     try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { return false; }
@@ -37,6 +42,7 @@ export function createSound() {
     let pulseTimer = 0;
     let pulseStep = 0;
     let pulseBeats = 0;
+    let pulseRun = 0; // beats since the pulse (re)started, for the fade-in
 
     function unlock() {
         if (!AC) return;
@@ -147,7 +153,9 @@ export function createSound() {
         const f = PULSE_TONES[pulseStep % PULSE_TONES.length];
         pulseStep++;
         pulseBeats++;
-        tone({ type: 'triangle', f0: f, f1: f * 0.94, dur: 0.11, peak: 0.55, attack: 0.004 });
+        pulseRun++;
+        const level = PULSE_PEAK * Math.min(1, pulseRun / PULSE_FADE_BEATS);
+        tone({ type: 'sine', f0: f, f1: f * 0.97, dur: 0.32, peak: level, attack: 0.02 });
     }
 
     return {
@@ -188,12 +196,12 @@ export function createSound() {
         // Called every frame while playing. `remaining` is 0..1, the share of
         // the wave's rock mass still on the field; the beat speeds up as it falls.
         updatePulse(dt, active, remaining) {
-            if (!active) { pulseOn = false; return; }
-            if (!pulseOn) { pulseOn = true; pulseTimer = 0.4; }
+            if (!active || remaining >= PULSE_THRESHOLD) { pulseOn = false; return; }
+            if (!pulseOn) { pulseOn = true; pulseTimer = 0.3; pulseRun = 0; }
             pulseTimer -= dt;
             if (pulseTimer <= 0) {
                 pulseBeat();
-                const r = Math.min(Math.max(remaining, 0), 1);
+                const r = Math.min(Math.max(remaining / PULSE_THRESHOLD, 0), 1);
                 pulseTimer += PULSE_FAST + (PULSE_SLOW - PULSE_FAST) * r;
                 if (pulseTimer < 0) pulseTimer = PULSE_FAST;
             }
@@ -211,6 +219,7 @@ export function createSound() {
                 thrustGain: thrustGain ? thrustGain.gain.value : 0,
                 pulseOn,
                 pulseBeats,
+                pulseRun,
                 liveSources: live.size,
                 voices,
             };
