@@ -1,10 +1,10 @@
 // Renders a game's cover image (public/games/<game>-cover.webp) from the real
 // game, using its dev-only test hook (window.__asteroidMiner, window.__orbitSlinger,
-// window.__lightClock).
+// window.__lightClock, window.__swarmHarvest).
 //
 // Usage (Node 22+, google-chrome installed):
 //   npx vite --port 5199 --strictPort &      # dev server: the hooks exist only in dev
-//   node scripts/render-game-cover.mjs http://localhost:5199 [asteroid-miner|orbit-slinger|light-clock]
+//   node scripts/render-game-cover.mjs http://localhost:5199 [asteroid-miner|orbit-slinger|light-clock|swarm-harvest]
 //
 // It drives headless Chrome over the DevTools protocol (no npm dependencies),
 // composes a still from the game, hides the HTML overlay and saves a
@@ -155,6 +155,36 @@ const COMPOSE = {
                 + L + ' .cap, ' + L + ' .ptitle, ' + L + ' .pcount { display: none !important; }'
                 + L + ' > div:last-child { padding: 14px 14px 0 !important; gap: 12px !important; }'
                 + ' canvas { filter: brightness(1.1) contrast(1.05) saturate(1.15); }';
+            document.head.appendChild(css);
+        })()`);
+        await sleep(600);
+    },
+
+    async 'swarm-harvest'(send, ev) {
+        // Debris Halo mid-harvest: the whole hangar out, lanes of drones
+        // between the carrier's bay and the rock, rubble circling it
+        const LEVEL = 4, RUN = 7;
+        await send('Page.navigate', { url: `${BASE}/g/SwarmHarvest` });
+        await sleep(2500);
+        if (!(await ev('!!window.__swarmHarvest'))) throw new Error('test hook missing: run against the vite dev server');
+        await ev(`(() => {
+            const g = window.__swarmHarvest, d = g._debug;
+            d.progress.unlocked = d.LEVELS.length; // in memory only
+            g.selectLevel(${LEVEL});
+            if (g.mode !== 'play') throw new Error('level did not start');
+            const rules = { spread: 0.3, cohesion: 0.7, alignment: 0.3, returnAt: 0.9, scouts: 0.4 };
+            for (const k in rules) d.rules[k] = rules[k];
+            for (let k = 0; k < 16; k++) { g.launch(); d.advance(0.5); }
+            d.advance(${RUN});
+            g.togglePause();
+            // closer than the play framing, the rock upper right, the carrier left
+            const c = d.sim.carrier, a = d.sim.asteroids[0];
+            d.controls.target.set(a.cx * 0.55 + c.x * 0.45, a.cy * 0.55 + c.y * 0.45 - 7, a.cz * 0.55 + c.z * 0.45);
+            d.camera.position.set(d.controls.target.x + 36, d.controls.target.y + 13, d.controls.target.z + 2);
+            d.controls.update();
+            const css = document.createElement('style');
+            css.textContent = '#app > div > *:not(:first-child) { display: none !important; }'
+                + ' canvas { filter: brightness(1.12) contrast(1.05) saturate(1.15); }';
             document.head.appendChild(css);
         })()`);
         await sleep(600);
