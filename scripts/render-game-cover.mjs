@@ -1,13 +1,13 @@
-// Renders the Asteroid Miner cover image (public/games/asteroid-miner-cover.webp)
-// from the real game, using the dev-only test hook (window.__asteroidMiner).
+// Renders a game's cover image (public/games/<game>-cover.webp) from the real
+// game, using its dev-only test hook (window.__asteroidMiner, window.__orbitSlinger).
 //
 // Usage (Node 22+, google-chrome installed):
-//   npx vite --port 5199 --strictPort &      # dev server: the hook exists only in dev
-//   node scripts/render-game-cover.mjs http://localhost:5199
+//   npx vite --port 5199 --strictPort &      # dev server: the hooks exist only in dev
+//   node scripts/render-game-cover.mjs http://localhost:5199 [asteroid-miner|orbit-slinger]
 //
 // It drives headless Chrome over the DevTools protocol (no npm dependencies),
-// composes a still (rocks, tug with flame, laser bolts, ore, a burst), hides
-// the HTML overlay and saves a 1200x750 WebP screenshot.
+// composes a still from the game, hides the HTML overlay and saves a
+// 1200x750 WebP screenshot. The game defaults to asteroid-miner.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -15,15 +15,120 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
 const BASE = process.argv[2] || 'http://localhost:5173';
-const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../public/games/asteroid-miner-cover.webp');
+const GAME = process.argv[3] || 'asteroid-miner';
+const OUT = resolve(dirname(fileURLToPath(import.meta.url)), `../public/games/${GAME}-cover.webp`);
 const PORT = 9400 + Math.floor(Math.random() * 400);
 const W = 1200, H = 750;
 const profile = `${tmpdir()}/render-game-cover-${process.pid}`;
 
-// composition: tug position/heading and the rock it is breaking
-const SX = -7, SY = 2.5, HEADING = -1.3;
-const TX = SX - Math.sin(HEADING) * 12.5, TY = SY + Math.cos(HEADING) * 12.5;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// One composition per game. Each loads the game page, freezes a scene and
+// hides the HTML overlay; the caller takes the screenshot.
+const COMPOSE = {
+    async 'asteroid-miner'(send, ev) {
+        // composition: tug position/heading and the rock it is breaking
+        const SX = -7, SY = 2.5, HEADING = -1.3;
+        const TX = SX - Math.sin(HEADING) * 12.5, TY = SY + Math.cos(HEADING) * 12.5;
+        await send('Page.navigate', { url: `${BASE}/g/AsteroidMiner` });
+        await sleep(2500);
+        if (!(await ev('!!window.__asteroidMiner'))) throw new Error('test hook missing: run against the vite dev server');
+
+        // start a game, then freeze it and compose the scene
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13 });
+        await sleep(300);
+        await ev(`var SX = ${SX}, SY = ${SY}, HEADING = ${HEADING}, TX = ${TX}, TY = ${TY}; (() => {
+            const d = window.__asteroidMiner._debug;
+            d.state.invuln = 999;
+            d.camera.zoom = 1.6; d.camera.updateProjectionMatrix();
+            // split rocks so several sizes are on screen: 3 large, 1 medium, 2 small + 1 medium target
+            d.breakRock(0);                                   // large -> 2 medium
+            d.breakRock(d.rocks.findIndex(r => r.size === 'medium')); // medium -> 2 small
+        })()`);
+        await sleep(1300); // let the split bursts fade out
+        await ev(`var SX = ${SX}, SY = ${SY}, HEADING = ${HEADING}, TX = ${TX}, TY = ${TY}; (() => {
+            const g = window.__asteroidMiner, d = g._debug;
+            g.togglePause();
+            const place = (r, x, y, rx, ry) => { r.mesh.position.set(x, y, 0); r.mesh.rotation.set(rx, ry, 0.3); };
+            const L = d.rocks.filter(r => r.size === 'large');
+            const M = d.rocks.filter(r => r.size === 'medium');
+            const S = d.rocks.filter(r => r.size === 'small');
+            // composed for a card crop: action in the upper middle, text goes below
+            place(L[0], 14.5, -3.5, 0.4, 1.1);
+            place(L[1], -15.5, 7.5, 1.2, 0.2);
+            place(L[2], TX, TY, 2.0, 0.8);     // burst target, split below
+            place(M[0], 9.5, -9, 0.7, 2.1);
+            place(S[0], -3, 10.3, 0.1, 0.5);
+            place(S[1], 15.5, 8.5, 1.5, 1.0);
+            // ore crystals drifting near the tug
+            d.spawnOre(-2.2, -0.6, 0, 0);
+            d.spawnOre(-11.5, -1.5, 0, 0);
+            d.spawnOre(9.8, 1.6, 0, 0);
+            // the tug, heading up-right with its flame lit
+            d.state.heading = HEADING;
+            d.state.vx = d.state.vy = 0;
+            d.ship.position.set(SX, SY, 0);
+            d.ship.rotation.z = d.state.heading;
+            d.ship.userData.body.rotation.y = 0.25;
+            d.ship.userData.flame.visible = true;
+            d.ship.userData.flame.scale.set(1.1, 1.25, 1.1);
+            d.ship.visible = true;
+        })()`);
+        // a short burst of simulation so the rock break throws particles outward
+        await ev(`var SX = ${SX}, SY = ${SY}, HEADING = ${HEADING}, TX = ${TX}, TY = ${TY}; (() => { const g = window.__asteroidMiner, d = g._debug;
+            const m = d.rocks.find(r => r.size === 'large' && Math.abs(r.mesh.position.x - TX) < 0.01);
+            m.vx = m.vy = 0;
+            d.breakRock(d.rocks.indexOf(m));
+            g.togglePause(); })()`);
+        await sleep(220);
+        await ev(`var SX = ${SX}, SY = ${SY}, HEADING = ${HEADING}, TX = ${TX}, TY = ${TY}; (() => { const g = window.__asteroidMiner, d = g._debug;
+            g.togglePause();
+            // put the two fresh fragments just off the impact point
+            d.rocks.filter(r => r.size === 'medium').slice(-2).forEach((r, i) => r.mesh.position.set(TX + (i ? 2.4 : -0.6), TY + (i ? -1.2 : 2.0), 0));
+            // re-pose the tug (the brief run moved it) and fire a string of bolts
+            d.ship.position.set(SX, SY, 0); d.state.heading = HEADING; d.ship.rotation.z = HEADING;
+            d.ship.userData.flame.visible = true; d.ship.visible = true;
+            d.bolts.forEach(b => b.mesh.parent && b.mesh.parent.remove(b.mesh)); d.bolts.length = 0;
+            const fx = -Math.sin(HEADING), fy = Math.cos(HEADING);
+            for (let k = 0; k < 5; k++) { d.state.fireTimer = 0; d.fire(); }
+            d.bolts.forEach((b, k) => b.mesh.position.set(SX + fx * (2.6 + k * 1.9), SY + fy * (2.6 + k * 1.9), 0.2));
+            d.ores.forEach(o => { o.mesh.visible = true; o.crystal.rotation.set(0.3, 0.6, 0); });
+            // hide the HTML overlay, keep only the canvas
+            const css = document.createElement('style');
+            css.textContent = '#app > div > *:not(:first-child) { display: none !important; }'
+                + ' canvas { filter: brightness(1.3) contrast(1.08) saturate(1.25); }';
+            document.head.appendChild(css);
+        })()`);
+        await sleep(300);
+    },
+
+    async 'orbit-slinger'(send, ev) {
+        // Twin Moons: a probe mid-slingshot round the giant, beacon ahead
+        // (a winning shot: see scripts/verify-orbit-levels.mjs), 4.5 s into the flight
+        const LEVEL = 4, ANGLE = 27, POWER = 45, AT = 4.5;
+        await send('Page.navigate', { url: `${BASE}/g/OrbitSlinger` });
+        await sleep(2500);
+        if (!(await ev('!!window.__orbitSlinger'))) throw new Error('test hook missing: run against the vite dev server');
+        await ev(`(() => {
+            const g = window.__orbitSlinger, d = g._debug;
+            d.progress.unlocked = d.LEVELS.length; // in memory only
+            g.selectLevel(${LEVEL});
+            if (g.mode !== 'aim') throw new Error('level did not start');
+            g.setAim(${ANGLE}, ${POWER});
+            g.launch();
+            d.advance(${AT});
+            g.togglePause();
+            d.camera.position.set(0, -4, 50);
+            d.camera.lookAt(0, -4, 0);
+            const css = document.createElement('style');
+            css.textContent = '#app > div > *:not(:first-child) { display: none !important; }'
+                + ' canvas { filter: brightness(1.12) contrast(1.05) saturate(1.2); }';
+            document.head.appendChild(css);
+        })()`);
+        await sleep(400);
+    },
+};
+
 const chrome = spawn('google-chrome', [
     '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars',
     `--remote-debugging-port=${PORT}`, `--window-size=${W},${H}`, `--user-data-dir=${profile}`,
@@ -56,77 +161,8 @@ try {
     };
 
     await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
-    await send('Page.navigate', { url: `${BASE}/g/AsteroidMiner` });
-    await sleep(2500);
-    if (!(await ev('!!window.__asteroidMiner'))) throw new Error('test hook missing: run against the vite dev server');
-
-    // start a game, then freeze it and compose the scene
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13 });
-    await sleep(300);
-    await ev(`var SX = ${SX}, SY = ${SY}, HEADING = ${HEADING}, TX = ${TX}, TY = ${TY}; (() => {
-        const d = window.__asteroidMiner._debug;
-        d.state.invuln = 999;
-        d.camera.zoom = 1.6; d.camera.updateProjectionMatrix();
-        // split rocks so several sizes are on screen: 3 large, 1 medium, 2 small + 1 medium target
-        d.breakRock(0);                                   // large -> 2 medium
-        d.breakRock(d.rocks.findIndex(r => r.size === 'medium')); // medium -> 2 small
-    })()`);
-    await sleep(1300); // let the split bursts fade out
-    await ev(`var SX = ${SX}, SY = ${SY}, HEADING = ${HEADING}, TX = ${TX}, TY = ${TY}; (() => {
-        const g = window.__asteroidMiner, d = g._debug;
-        g.togglePause();
-        const place = (r, x, y, rx, ry) => { r.mesh.position.set(x, y, 0); r.mesh.rotation.set(rx, ry, 0.3); };
-        const L = d.rocks.filter(r => r.size === 'large');
-        const M = d.rocks.filter(r => r.size === 'medium');
-        const S = d.rocks.filter(r => r.size === 'small');
-        // composed for a card crop: action in the upper middle, text goes below
-        place(L[0], 14.5, -3.5, 0.4, 1.1);
-        place(L[1], -15.5, 7.5, 1.2, 0.2);
-        place(L[2], TX, TY, 2.0, 0.8);     // burst target, split below
-        place(M[0], 9.5, -9, 0.7, 2.1);
-        place(S[0], -3, 10.3, 0.1, 0.5);
-        place(S[1], 15.5, 8.5, 1.5, 1.0);
-        // ore crystals drifting near the tug
-        d.spawnOre(-2.2, -0.6, 0, 0);
-        d.spawnOre(-11.5, -1.5, 0, 0);
-        d.spawnOre(9.8, 1.6, 0, 0);
-        // the tug, heading up-right with its flame lit
-        d.state.heading = HEADING;
-        d.state.vx = d.state.vy = 0;
-        d.ship.position.set(SX, SY, 0);
-        d.ship.rotation.z = d.state.heading;
-        d.ship.userData.body.rotation.y = 0.25;
-        d.ship.userData.flame.visible = true;
-        d.ship.userData.flame.scale.set(1.1, 1.25, 1.1);
-        d.ship.visible = true;
-    })()`);
-    // a short burst of simulation so the rock break throws particles outward
-    await ev(`var SX = ${SX}, SY = ${SY}, HEADING = ${HEADING}, TX = ${TX}, TY = ${TY}; (() => { const g = window.__asteroidMiner, d = g._debug;
-        const m = d.rocks.find(r => r.size === 'large' && Math.abs(r.mesh.position.x - TX) < 0.01);
-        m.vx = m.vy = 0;
-        d.breakRock(d.rocks.indexOf(m));
-        g.togglePause(); })()`);
-    await sleep(220);
-    await ev(`var SX = ${SX}, SY = ${SY}, HEADING = ${HEADING}, TX = ${TX}, TY = ${TY}; (() => { const g = window.__asteroidMiner, d = g._debug;
-        g.togglePause();
-        // put the two fresh fragments just off the impact point
-        d.rocks.filter(r => r.size === 'medium').slice(-2).forEach((r, i) => r.mesh.position.set(TX + (i ? 2.4 : -0.6), TY + (i ? -1.2 : 2.0), 0));
-        // re-pose the tug (the brief run moved it) and fire a string of bolts
-        d.ship.position.set(SX, SY, 0); d.state.heading = HEADING; d.ship.rotation.z = HEADING;
-        d.ship.userData.flame.visible = true; d.ship.visible = true;
-        d.bolts.forEach(b => b.mesh.parent && b.mesh.parent.remove(b.mesh)); d.bolts.length = 0;
-        const fx = -Math.sin(HEADING), fy = Math.cos(HEADING);
-        for (let k = 0; k < 5; k++) { d.state.fireTimer = 0; d.fire(); }
-        d.bolts.forEach((b, k) => b.mesh.position.set(SX + fx * (2.6 + k * 1.9), SY + fy * (2.6 + k * 1.9), 0.2));
-        d.ores.forEach(o => { o.mesh.visible = true; o.crystal.rotation.set(0.3, 0.6, 0); });
-        // hide the HTML overlay, keep only the canvas
-        const css = document.createElement('style');
-        css.textContent = '#app > div > *:not(:first-child) { display: none !important; }'
-            + ' canvas { filter: brightness(1.3) contrast(1.08) saturate(1.25); }';
-        document.head.appendChild(css);
-    })()`);
-    await sleep(300);
+    if (!COMPOSE[GAME]) throw new Error(`unknown game ${GAME}; one of: ${Object.keys(COMPOSE).join(', ')}`);
+    await COMPOSE[GAME](send, ev);
     const shot = await send('Page.captureScreenshot', { format: 'webp', quality: 92 });
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, Buffer.from(shot.result.data, 'base64'));
