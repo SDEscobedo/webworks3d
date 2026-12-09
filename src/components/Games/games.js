@@ -9,4 +9,11 @@ export default [
         alt: 'Asteroid Miner gameplay: an orange mining tug fires a pink laser at low-poly asteroids, with glowing ore crystals drifting nearby',
         tagline: 'Break the belt. Mine the ore.',
     },
+    {
+        title: 'Orbit Slinger',
+        route: '/g/OrbitSlinger',
+        cover: '/games/orbit-slinger-cover.webp',
+        alt: 'Orbit Slinger gameplay: a probe trailing a glowing blue arc swings over a banded blue gas giant and its moons toward a green beacon ring',
+        tagline: 'Bend gravity. Hit the beacon.',
+    },
 ];

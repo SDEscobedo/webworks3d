@@ -13,6 +13,11 @@ const routes = [
         component: () => import('./components/Games/AsteroidMiner.vue'),
     },
     {
+        path: '/g/OrbitSlinger',
+        name: 'OrbitSlinger',
+        component: () => import('./components/Games/OrbitSlinger.vue'),
+    },
+    {
         path: '/:model',
         name: 'Model',
         component: () => import('./components/Model.vue'),
