@@ -505,7 +505,7 @@ export function createGame(container, onHud) {
     };
     // Test hook for the dev server only; stripped from production builds.
     if (import.meta.env.DEV) {
-        api._debug = { state: s, rocks, ores, ship, spawnOre, breakRock, sound };
+        api._debug = { state: s, rocks, ores, bolts, ship, camera, spawnOre, breakRock, fire, sound };
         window.__asteroidMiner = api;
     }
     return api;
