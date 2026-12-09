@@ -8,6 +8,11 @@ const routes = [
         component: () => import('./components/Home.vue'),
     },
     {
+        path: '/g/AsteroidMiner',
+        name: 'AsteroidMiner',
+        component: () => import('./components/Games/AsteroidMiner.vue'),
+    },
+    {
         path: '/:model',
         name: 'Model',
         component: () => import('./components/Model.vue'),
