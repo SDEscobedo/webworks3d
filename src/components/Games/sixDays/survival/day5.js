@@ -298,6 +298,7 @@ export function createDay5Sim(seed = 1) {
                 me.dashT = 0;
             } else if (sim.stage === 'toAir' && sim.stageT >= C.toAir) {
                 sim.stage = 'air'; sim.stageT = 0; sim.caption = AIR_CAPTION; me.h = 1; sim.emit('stage');
+                sim.survival = Math.max(sim.survival, 0.7); // a new creature, rested
             }
             if (sim.stage === 'sea') sea(input, dt);
             else if (sim.stage === 'toAir') { me.h = clamp01(sim.stageT / C.toAir); me.vx *= 0.98; me.vz *= 0.98; me.x += me.vx * dt; me.z += me.vz * dt; }

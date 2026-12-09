@@ -7,7 +7,8 @@
 //   - the level's scripted bot survives on every seed tried, and on most of
 //     them it earns 2 stars or more; 3 stars is reached on some seed;
 //   - an idle player loses on every seed;
-//   - a sloppier player (reacts 0.3 s late) still survives most crises.
+//   - a sloppier player (reacts 0.3 s late) still survives most crises;
+//   - the action matters: the bot without it grows clearly less.
 // Plus the framework: star thresholds, progress storage, the level list.
 //
 // Usage (Node 22+): node scripts/verify-six-days-levels.mjs [seeds=20]
@@ -65,7 +66,8 @@ for (const lv of LEVELS.filter((l) => l.playable)) {
     ok(`${tag}: seeds differ`, fp(a) !== fp(c));
 
     let won = 0, two = 0, three = 0, idleLost = 0, lagWon = 0;
-    const growths = [];
+    const growths = [], noActGrowths = [];
+    const noAction = (sim) => ({ ...lv.bot(sim), action: sim.phase === 'flourish' ? false : lv.bot(sim).action });
     for (let s = 1; s <= SEEDS; s++) {
         const o = core.simulate(lv, s, lv.bot).outcome;
         if (o.survived) won++;
@@ -75,13 +77,16 @@ for (const lv of LEVELS.filter((l) => l.playable)) {
         const idle = core.simulate(lv, s, core.IDLE).outcome;
         if (!idle.survived && idle.stars === 0) idleLost++;
         if (core.simulate(lv, s, lagged(lv.bot)).outcome.survived) lagWon++;
+        noActGrowths.push(core.simulate(lv, s, noAction).outcome.growth);
     }
     const g = growths.sort((x, y) => x - y);
-    console.log(`${tag}: bot won ${won}/${SEEDS}, 2+ stars ${two}, 3 stars ${three}, growth min ${g[0].toFixed(2)} median ${g[g.length >> 1].toFixed(2)}; idle lost ${idleLost}/${SEEDS}; late player won ${lagWon}/${SEEDS}`);
+    const na = noActGrowths.sort((x, y) => x - y);
+    console.log(`${tag}: bot won ${won}/${SEEDS}, 2+ stars ${two}, 3 stars ${three}, growth min ${g[0].toFixed(2)} median ${g[g.length >> 1].toFixed(2)}; idle lost ${idleLost}/${SEEDS}; late player won ${lagWon}/${SEEDS}; without the action growth median ${na[na.length >> 1].toFixed(2)}`);
     ok(`${tag}: bot survives every seed`, won === SEEDS, `${won}/${SEEDS}`);
     ok(`${tag}: bot earns 2+ stars on most seeds`, two >= SEEDS * 0.7, `${two}/${SEEDS}`);
     ok(`${tag}: 3 stars reachable`, three >= 1);
     ok(`${tag}: idle player loses`, idleLost === SEEDS, `${idleLost}/${SEEDS}`);
+    ok(`${tag}: the action matters`, na[na.length >> 1] < 0.7 * g[g.length >> 1], `${na[na.length >> 1].toFixed(2)} vs ${g[g.length >> 1].toFixed(2)}`);
     ok(`${tag}: late player survives most runs`, lagWon >= SEEDS * 0.7, `${lagWon}/${SEEDS}`);
 }
 

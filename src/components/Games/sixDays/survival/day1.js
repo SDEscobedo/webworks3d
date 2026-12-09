@@ -60,7 +60,7 @@ export function createDay1Sim(seed = 1) {
         let x, z;
         if (first) { x = nearX; z = nearZ; } else {
             for (let k = 0; k < 20; k++) {
-                const a = rng() * Math.PI * 2, d = rng.range(9, 22);
+                const a = rng() * Math.PI * 2, d = rng.range(8, 18);
                 x = nearX + Math.cos(a) * d; z = nearZ + Math.sin(a) * d;
                 if (x * x + z * z < (C.radius - 4) ** 2) break;
             }
@@ -85,7 +85,7 @@ export function createDay1Sim(seed = 1) {
         let x, z;
         for (let k = 0; k < 20; k++) {
             x = rng.range(-C.radius + 5, C.radius - 5); z = rng.range(-C.radius + 5, C.radius - 5);
-            if (dist2(x, z, col.x, col.z) > 100) break;
+            if (dist2(x, z, col.x, col.z) > 144) break; // never on top of you
         }
         const a = rng() * Math.PI * 2;
         return Object.assign(c, { x, z, vx: Math.cos(a) * 0.5, vz: Math.sin(a) * 0.5, r: rng.range(3.2, 4.4), age: 0, life: rng.range(16, 26) });
@@ -132,7 +132,7 @@ export function createDay1Sim(seed = 1) {
                 const f = currentFade(c) * (1 - d / c.r * 0.5);
                 col.inCurrent = Math.max(col.inCurrent, f);
                 // pulled toward the eye and down: cells sink away
-                const pull = 2.6 * f * dt / Math.max(d, 0.3);
+                const pull = Math.min(1.7 * f * dt / Math.max(d, 0.3), 0.5);
                 col.x += (c.x - col.x) * pull; col.z += (c.z - col.z) * pull;
             }
         }
@@ -142,7 +142,7 @@ export function createDay1Sim(seed = 1) {
         if (L > 0.05) sim.heal(C.lightGain * L * dt);
         else sim.hurt(C.darkDrain * dt);
         if (col.inCurrent > 0) {
-            sim.hurt(0.1 * col.inCurrent * dt);
+            sim.hurt(0.07 * col.inCurrent * dt);
             col.cells = Math.max(C.cells0 * 0.5, col.cells - 2.2 * col.inCurrent * dt);
             if (Math.floor(sim.t * 2) !== Math.floor((sim.t - dt) * 2)) sim.emit('sink');
         }
@@ -238,6 +238,7 @@ export function day1Bot(sim) {
     }
     for (const c of sim.currents) {
         const dx = col.x - c.x, dz = col.z - c.z, d = Math.hypot(dx, dz);
+        if (d < c.r + 0.5 && d > 0.01) { mx = dx / d; mz = dz / d; break; } // caught: swim straight out
         if (d < c.r + 3 && d > 0.01) { const w = 2 * (c.r + 3 - d) / (c.r + 3); mx += dx / d * w; mz += dz / d * w; }
     }
     const action = sim.survival > 0.6 && col.light > 0.5 && (sim.t * 60 | 0) % 40 === 0;
