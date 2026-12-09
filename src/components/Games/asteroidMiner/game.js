@@ -3,6 +3,7 @@
 // returns a small control API. Call dispose() when the page is left.
 import * as THREE from 'three';
 import { ROCK_SIZES, createAssets, createShip, createStarfield, createParticles } from './assets.js';
+import { createSound } from './sound.js';
 
 const FIELD_HEIGHT = 40; // world units visible vertically (landscape)
 const PORTRAIT_FIELD_WIDTH = 30; // world units visible horizontally (portrait)
@@ -22,6 +23,8 @@ const RESPAWN_DELAY = 1.4;
 const INVULNERABLE = 2.5;
 const START_LIVES = 3;
 const BEST_KEY = 'webworks3d.asteroidMiner.best';
+// rock "mass" in small-rock units (a large rock is 1 large + 2 medium + 4 small hits)
+const ROCK_MASS = { large: 7, medium: 3, small: 1 };
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -53,6 +56,7 @@ export function createGame(container, onHud) {
     scene.add(sun);
 
     const assets = createAssets();
+    const sound = createSound();
     const stars = createStarfield(assets);
     scene.add(stars);
     const particles = createParticles(assets);
@@ -93,7 +97,7 @@ export function createGame(container, onHud) {
         score: 0, ore: 0, lives: START_LIVES, wave: 0, best: readBest(),
         vx: 0, vy: 0, heading: 0, roll: 0,
         alive: false, respawnTimer: 0, invuln: 0, fireTimer: 0,
-        waveTimer: 0, banner: '', bannerTimer: 0, overTimer: 0, time: 0,
+        waveTimer: 0, banner: '', bannerTimer: 0, overTimer: 0, time: 0, waveMass: 1,
     };
 
     function wrap(p, margin) {
@@ -119,6 +123,7 @@ export function createGame(container, onHud) {
     function spawnWave(n) {
         const count = Math.min(3 + n, 11);
         const speedK = 1 + 0.07 * (n - 1);
+        s.waveMass = count * ROCK_MASS.large;
         for (let i = 0; i < count; i++) {
             // spawn along the field border, away from the ship
             let x, y;
@@ -148,6 +153,7 @@ export function createGame(container, onHud) {
         const def = ROCK_SIZES[r.size];
         const { x, y } = r.mesh.position;
         removeRock(i);
+        if (s.mode === 'playing') sound.breakRock(r.size);
         particles.burst(x, y, Math.round(10 + def.radius * 8), 0xc9a27a, 6 + def.radius * 2, 0.9);
         particles.burst(x, y, 6, 0xffd9a0, 10, 0.4);
         if (s.mode === 'playing') s.score += def.score;
@@ -192,6 +198,7 @@ export function createGame(container, onHud) {
         mesh.position.set(ship.position.x + fx * 1.7, ship.position.y + fy * 1.7, 0.2);
         mesh.rotation.z = s.heading;
         scene.add(mesh);
+        sound.laser();
         bolts.push({ mesh, vx: s.vx + fx * BOLT_SPEED, vy: s.vy + fy * BOLT_SPEED, life: BOLT_LIFE });
     }
 
@@ -216,6 +223,7 @@ export function createGame(container, onHud) {
         particles.burst(ship.position.x, ship.position.y, 50, 0xffa040, 12, 1.2);
         particles.burst(ship.position.x, ship.position.y, 25, 0x6fd3ff, 7, 0.9);
         s.lives -= 1;
+        sound.shipLost();
         if (s.lives <= 0) {
             s.overTimer = 1.4;
         } else {
@@ -249,6 +257,7 @@ export function createGame(container, onHud) {
         respawnShip();
         spawnWave(1);
         showBanner('Wave 1');
+        sound.waveStart();
     }
 
     function saveBest() {
@@ -261,6 +270,8 @@ export function createGame(container, onHud) {
     function gameOver() {
         s.mode = 'over';
         saveBest();
+        sound.silence();
+        sound.gameOver();
     }
 
     // attract mode for the start screen
@@ -369,6 +380,7 @@ export function createGame(container, onHud) {
                     particles.burst(o.mesh.position.x, o.mesh.position.y, 18, 0x46f0c8, 6, 0.6);
                     removeOre(i);
                     s.ore += 1;
+                    sound.ore();
                     s.score += ORE_SCORE;
                 }
             }
@@ -400,6 +412,7 @@ export function createGame(container, onHud) {
                     s.wave += 1;
                     spawnWave(s.wave);
                     showBanner(`Wave ${s.wave}`);
+                    sound.waveStart();
                 }
             }
         }
@@ -408,6 +421,12 @@ export function createGame(container, onHud) {
             s.bannerTimer -= dt;
             if (s.bannerTimer <= 0) s.banner = '';
         }
+
+        // continuous sounds: thrust rumble and the background pulse
+        sound.setThrust(playing && s.alive && input.thrust);
+        let mass = 0;
+        for (const r of rocks) mass += ROCK_MASS[r.size];
+        sound.updatePulse(dt, playing && s.lives > 0 && rocks.length > 0, mass / s.waveMass);
 
         particles.update(dt);
 
@@ -451,18 +470,25 @@ export function createGame(container, onHud) {
             if (s.mode === 'start' || s.mode === 'over') startGame();
         },
         togglePause() {
-            if (s.mode === 'playing') s.mode = 'paused';
+            if (s.mode === 'playing') { s.mode = 'paused'; sound.silence(); }
             else if (s.mode === 'paused') { s.mode = 'playing'; last = performance.now(); }
         },
         pause() {
             if (s.mode === 'playing') s.mode = 'paused';
+            sound.silence();
         },
         get mode() { return s.mode; },
+        // call from a user gesture: creates/resumes the AudioContext
+        unlockAudio() { sound.unlock(); },
+        get muted() { return sound.muted; },
+        setMuted(v) { sound.setMuted(v); },
         dispose() {
             saveBest(); // keep a best score even when leaving mid-game
             if (import.meta.env.DEV && window.__asteroidMiner === api) delete window.__asteroidMiner;
             cancelAnimationFrame(rafId);
             rafId = 0;
+            const audioCtx = sound.dispose();
+            if (import.meta.env.DEV) window.__asteroidMinerLastAudio = audioCtx;
             clearField();
             scene.clear();
             assets.dispose();
@@ -474,7 +500,7 @@ export function createGame(container, onHud) {
     };
     // Test hook for the dev server only; stripped from production builds.
     if (import.meta.env.DEV) {
-        api._debug = { state: s, rocks, ores, ship, spawnOre, breakRock };
+        api._debug = { state: s, rocks, ores, ship, spawnOre, breakRock, sound };
         window.__asteroidMiner = api;
     }
     return api;
