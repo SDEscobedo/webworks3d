@@ -16,6 +16,9 @@ const FIRE_COOLDOWN = 0.18;
 const BOLT_SPEED = 32;
 const BOLT_LIFE = 0.75;
 const MAX_BOLTS = 8;
+// Velocity kick (u/s) opposite to the facing per laser shot. At the fire rate
+// this averages ~2.2 u/s^2 (about 10% of THRUST), so thrust always wins.
+const RECOIL = 0.4;
 const ORE_SCORE = 250;
 const ORE_CHANCE = 0.45;
 const ORE_LIFE = 10;
@@ -199,6 +202,8 @@ export function createGame(container, onHud) {
         mesh.rotation.z = s.heading;
         scene.add(mesh);
         sound.laser();
+        s.vx -= fx * RECOIL;
+        s.vy -= fy * RECOIL;
         bolts.push({ mesh, vx: s.vx + fx * BOLT_SPEED, vy: s.vy + fy * BOLT_SPEED, life: BOLT_LIFE });
     }
 
