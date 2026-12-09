@@ -8,17 +8,11 @@
         </div>
         <ul class="sm:p-10 p-4 grid md:grid-cols-3 grid-cols-1 gap-8 min-h-[calc(100vh-48px-40px)]">
            
-            <li class="rounded bg-gray-300" v-for="modelV in modelsV" :key="modelV">
-                <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/v/${modelV}`">{{modelV.replaceAll("_", " ")}}</router-link>
-            </li>
-            <li class="rounded bg-blue-300" v-for="modelG in modelsG" :key="modelG">
+            <li class="rounded bg-blue-300 md:col-span-2" v-for="modelG in modelsG" :key="modelG">
                 <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/p/${modelG}`">{{modelG.replaceAll("_", " ")}}</router-link>
             </li>
             <li class="rounded" v-for="game in games" :key="game.route">
                 <GameCard :game="game" />
-            </li>
-             <li class="rounded bg-gray-300" v-for="model in models" :key="model">
-                <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/${model}`">{{model.replaceAll("_", " ")}}</router-link>
             </li>
         </ul>
         <Footer />
@@ -33,9 +27,7 @@ export default {
     name: "Home",
     data(){
         return{
-            models: ["Sci-fi_Container_Game"],
-            modelsV: ["cube"],
-            modelsG: ["Geometry", "Particles"],
+            modelsG: ["Particles"],
             games
         }
     },

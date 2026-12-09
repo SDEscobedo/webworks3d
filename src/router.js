@@ -28,24 +28,15 @@ const routes = [
         component: () => import('./components/Games/SwarmHarvest.vue'),
     },
     {
-        path: '/:model',
-        name: 'Model',
-        component: () => import('./components/Model.vue'),
-    },
-    {
-        path: '/v/:model',
-        name: 'ModelV',
-        component: () => import('./components/ModelV.vue'),
-    },
-    {
-        path: '/p/Geometry',
-        name: 'Geometry',
-        component: () => import('./components/ProceduralModels/Geometry.vue'),
-    },
-    {
         path: '/p/Particles',
         name: 'Particles',
         component: () => import('./components/ProceduralModels/Particles.vue'),
+    },
+    // Removed pages (/v/cube, /p/Geometry, /Sci-fi_Container_Game) and any
+    // unknown path fall back to the landing board.
+    {
+        path: '/:pathMatch(.*)*',
+        redirect: '/',
     }
 ];
 
