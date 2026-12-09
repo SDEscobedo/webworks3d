@@ -14,8 +14,8 @@
             <li class="rounded bg-blue-300" v-for="modelG in modelsG" :key="modelG">
                 <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/p/${modelG}`">{{modelG.replaceAll("_", " ")}}</router-link>
             </li>
-            <li class="rounded bg-orange-200" v-for="game in modelsGames" :key="game.path">
-                <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/g/${game.path}`">{{game.label}}</router-link>
+            <li class="rounded" v-for="game in games" :key="game.route">
+                <GameCard :game="game" />
             </li>
              <li class="rounded bg-gray-300" v-for="model in models" :key="model">
                 <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/${model}`">{{model.replaceAll("_", " ")}}</router-link>
@@ -27,6 +27,8 @@
 
 <script>
 import Footer from "./Footer.vue"
+import GameCard from "./Games/GameCard.vue"
+import games from "./Games/games.js"
 export default {
     name: "Home",
     data(){
@@ -34,9 +36,9 @@ export default {
             models: ["Sci-fi_Container_Game"],
             modelsV: ["cube"],
             modelsG: ["Geometry", "Particles"],
-            modelsGames: [{ path: "AsteroidMiner", label: "Asteroid Miner" }]
+            games
         }
     },
-    components: { Footer },
+    components: { Footer, GameCard },
 }
 </script>
