@@ -1,6 +1,7 @@
-// Checks the Six Days survival levels with their own logic
+// Checks the Six Days levels with their own logic
 // (src/components/Games/sixDays/survival), headless, at the game's fixed
-// time step. For every playable level it checks that
+// time step. Day 1 (1-A "Dark Waters", 1-B "The Clearing") are craft
+// missions: see the flight checks below. For every creature level it checks that
 //   - the phase machine runs flourish -> crisisWarning -> crisis -> outcome;
 //   - a run is deterministic for a seed (same outcome twice) and differs
 //     between seeds;
@@ -9,7 +10,12 @@
 //   - an idle player loses on every seed;
 //   - a sloppier player (reacts 0.3 s late) still survives most crises;
 //   - the action matters: the bot without it grows clearly less.
-// Plus the framework: star thresholds, progress storage, the level list.
+// Plus the framework: star thresholds, progress storage, the level list,
+// the Field Journal.
+// Flight levels (day 1): the photo scoring function on fixed cases; mission
+// and phase progression; the portal opens after enough entries; hull, heat
+// and the penalty for disturbing life; the scripted bot finishes both levels
+// on every seed; an idle player fails; runs are deterministic for a seed.
 //
 // Usage (Node 22+): node scripts/verify-six-days-levels.mjs [seeds=20]
 // Exits non-zero if any check fails.
@@ -23,6 +29,11 @@ const load = (f) => import(pathToFileURL(`${dir}/${f}`).href);
 const core = await load('core.js');
 const L = await load('levels.js');
 const LEVELS = L.default;
+const craft = await load('flight/craft.js');
+const mission = await load('flight/mission.js');
+const D1A = await load('day1a.js');
+const D1B = await load('day1b.js');
+const J = await load('journal.js');
 const SEEDS = Number(process.argv[2]) || 20;
 
 let failed = 0, passed = 0;
@@ -38,13 +49,18 @@ ok('stars: survived, half = 2', core.starsFor(true, 0.5) === 2);
 ok('stars: survived, 0.85 = 3', core.starsFor(true, 0.85) === 3);
 const r1 = core.createRng(42), r2 = core.createRng(42);
 ok('rng deterministic', [0, 1, 2, 3, 4].every(() => r1() === r2()));
-ok('six levels, days 1..6 in order', LEVELS.length === 6 && LEVELS.every((l, i) => l.day === i + 1 && l.data && l.data.n === i + 1));
-ok('days 1 and 5 playable, the rest locked', LEVELS.map((l) => l.playable ? l.day : 0).join() === '1,0,0,0,5,0');
-ok('next playable after day 1 is day 5', L.nextPlayable('day1')?.id === 'day5');
+ok('levels for days 1..6 in order, day 1 in two parts', LEVELS.map((l) => l.day).join() === '1,1,2,3,4,5,6' && LEVELS.every((l) => l.data && l.data.n === l.day));
+ok('1-A, 1-B and day 5 playable, the rest locked', LEVELS.filter((l) => l.playable).map((l) => l.id).join() === 'day1a,day1b,day5');
+ok('next after 1-A is 1-B, after 1-B day 5', L.nextPlayable('day1a')?.id === 'day1b' && L.nextPlayable('day1b')?.id === 'day5');
+ok('1-B locked until 1-A is done', !L.isUnlocked(L.levelById('day1b'), {}) && L.isUnlocked(L.levelById('day1b'), { day1a: { stars: 1 } }) && L.isUnlocked(L.levelById('day1a'), {}));
 const mem = { s: {}, getItem(k) { return this.s[k] ?? null; }, setItem(k, v) { this.s[k] = v; } };
-L.recordOutcome('day1', { stars: 2, score: 900 }, mem);
-const rec = L.recordOutcome('day1', { stars: 1, score: 700 }, mem);
-ok('progress keeps best stars and score', rec.progress.day1.stars === 2 && rec.progress.day1.best === 900 && rec.progress.day1.plays === 2 && !rec.newBest);
+L.recordOutcome('day1a', { stars: 2, score: 900 }, mem);
+const rec = L.recordOutcome('day1a', { stars: 1, score: 700 }, mem);
+ok('progress keeps best stars and score', rec.progress.day1a.stars === 2 && rec.progress.day1a.best === 900 && rec.progress.day1a.plays === 2 && !rec.newBest);
+// the Field Journal keeps the best photo of each entry, skips 0-star shots
+J.addToJournal([{ id: 'a', level: 'day1a', stars: 2, q: 0.6 }, { id: 'b', level: 'day1a', stars: 0, q: 0.1 }], mem);
+const jr = J.addToJournal([{ id: 'a', level: 'day1a', stars: 1, q: 0.3 }, { id: 'c', level: 'day1b', stars: 3, q: 0.9 }], mem);
+ok('journal keeps the best, skips blanks', jr.journal.entries.a.q === 0.6 && !jr.journal.entries.b && jr.added.join() === 'c' && J.journalFor(jr.journal, 'day1a').length === 1);
 
 // a player that sees the world 0.3 s late
 function lagged(bot, lag = 0.3) {
@@ -52,7 +68,7 @@ function lagged(bot, lag = 0.3) {
     return (sim) => { q.push(bot(sim)); return q.length > Math.round(lag / core.FIXED_DT) ? q.shift() : core.IDLE(); };
 }
 
-for (const lv of LEVELS.filter((l) => l.playable)) {
+for (const lv of LEVELS.filter((l) => l.playable && l.kind !== 'flight')) {
     const tag = lv.id;
     // phases and a sane length
     const a = core.simulate(lv, 1, lv.bot);
@@ -88,6 +104,128 @@ for (const lv of LEVELS.filter((l) => l.playable)) {
     ok(`${tag}: idle player loses`, idleLost === SEEDS, `${idleLost}/${SEEDS}`);
     ok(`${tag}: the action matters`, na[na.length >> 1] < 0.7 * g[g.length >> 1], `${na[na.length >> 1].toFixed(2)} vs ${g[g.length >> 1].toFixed(2)}`);
     ok(`${tag}: late player survives most runs`, lagWon >= SEEDS * 0.7, `${lagWon}/${SEEDS}`);
+}
+
+// ---------- day 1: craft missions ----------
+// photo scoring
+const P = (o) => craft.scorePhoto({ dist: 14, near: 7, far: 24, off: 0, offV: 0, elev: 0.75, focus: 1, steady: 1, light: 1, ...o });
+ok('photo: ideal = 3 stars', P({}).stars === 3, P({}).q.toFixed(2));
+ok('photo: out of frame = 0', P({ off: 0.6 }).stars === 0);
+ok('photo: no focus = at most 1 star', P({ focus: 0.5 }).stars <= 1 && P({ focus: 0.5 }).stars >= 0);
+ok('photo: far away scores less', P({ dist: 45 }).q < P({}).q * 0.4);
+ok('photo: too close scores less', P({ dist: 2.5 }).q < P({}).q * 0.4);
+ok('photo: off-centre scores less', P({ off: 0.4 }).q < P({ off: 0.05 }).q);
+ok('photo: shaky scores less', P({ steady: 0 }).q < P({}).q * 0.5);
+ok('photo: grazing angle scores less', P({ elev: 0.05 }).q < P({}).q * 0.5);
+ok('photo: dark scores less than lit', P({ light: 0 }).q < P({}).q);
+ok('photo: stars rise with quality', [0.1, 0.3, 0.55, 0.8].map((q) => (q >= craft.STAR_Q[2] ? 3 : q >= craft.STAR_Q[1] ? 2 : q >= craft.STAR_Q[0] ? 1 : 0)).join() === '0,1,2,3');
+
+const run = (lv, seed, policy, maxS = 600) => {
+    const sim = lv.createSim(seed);
+    const phases = [sim.phase], counts = {};
+    for (let i = 0; i < maxS * 60 && sim.phase !== 'outcome'; i++) {
+        sim.step(policy(sim), core.FIXED_DT);
+        if (phases[phases.length - 1] !== sim.phase) phases.push(sim.phase);
+        for (const e of sim.drainEvents()) counts[e.type] = (counts[e.type] || 0) + 1;
+    }
+    return { sim, o: sim.outcome, phases, counts };
+};
+const IDLE_F = () => ({ mx: 0, my: 0, climb: 0, camera: false, boost: false, sonar: false, light: false });
+const fpF = (r) => JSON.stringify([r.o, r.sim.hull, r.sim.craft.x, r.sim.craft.z, r.sim.entries.map((e) => e.q)]);
+for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
+    const tag = lv.id;
+    const a = run(lv, 1, lv.bot);
+    ok(`${tag}: deterministic`, fpF(a) === fpF(run(lv, 1, lv.bot)));
+    ok(`${tag}: seeds differ`, fpF(a) !== fpF(run(lv, 2, lv.bot)));
+    let won = 0, three = 0, two = 0, idleLost = 0, disturbs = 0;
+    const times = [];
+    for (let s = 1; s <= SEEDS; s++) {
+        const r = run(lv, s, lv.bot);
+        if (r.o.success) won++;
+        if (r.o.stars >= 2) two++;
+        if (r.o.stars === 3) three++;
+        disturbs += r.o.disturbs;
+        times.push(r.o.time);
+        const want = tag === 'day1a' ? 'explore>portal>outcome' : 'light>crisis>sun>outcome';
+        if (r.phases.join('>') !== want) ok(`${tag} seed ${s}: phases`, false, r.phases.join('>'));
+        const idle = run(lv, s, IDLE_F);
+        if (!idle.o.success && idle.o.stars === 0) idleLost++;
+    }
+    times.sort((x, y) => x - y);
+    console.log(`${tag}: bot finished ${won}/${SEEDS}, 2+ stars ${two}, 3 stars ${three}, time ${times[0].toFixed(0)}-${times[times.length - 1].toFixed(0)} s (median ${times[times.length >> 1].toFixed(0)}), disturbances ${disturbs}; idle failed ${idleLost}/${SEEDS}`);
+    ok(`${tag}: bot finishes every seed`, won === SEEDS, `${won}/${SEEDS}`);
+    ok(`${tag}: bot earns 2+ stars on most seeds`, two >= SEEDS * 0.7, `${two}/${SEEDS}`);
+    ok(`${tag}: 3 stars reachable`, three >= 1);
+    ok(`${tag}: idle player fails`, idleLost === SEEDS, `${idleLost}/${SEEDS}`);
+    ok(`${tag}: a bot run takes 1.3-5 minutes (a searching player takes longer)`, times[0] >= 75 && times[times.length - 1] <= 300, `${times[0].toFixed(0)}-${times[times.length - 1].toFixed(0)}`);
+}
+
+// 1-A: the portal opens after enough entries, and reaching it ends the level
+{
+    const sim = D1A.createDay1ASim(3);
+    let portalAt = -1;
+    for (let i = 0; i < 400 * 60 && sim.phase !== 'outcome'; i++) {
+        sim.step(D1A.day1ABot(sim), core.FIXED_DT);
+        if (sim.phase === 'portal' && portalAt < 0) portalAt = sim.entries.length;
+        sim.drainEvents();
+    }
+    ok('1-A: portal opens at the required entries', portalAt === D1A.DAY1A.need, String(portalAt));
+    ok('1-A: success ends at the portal', sim.outcome.success && Math.hypot(sim.craft.x - sim.portal.x, sim.craft.y - sim.portal.y, sim.craft.z - sim.portal.z) < D1A.DAY1A.portalRadius + 1);
+    ok('1-A: 8 kinds of life placed', sim.sites.length === 8 && sim.sites.every((s) => s.caption && s.title));
+}
+// 1-A: flying into a colony costs points; the boost wake too
+{
+    const sim = D1A.createDay1ASim(4);
+    const s = sim.sites[0], c = sim.craft;
+    c.x = s.x; c.z = s.z; c.y = s.y + 1.3; c.speed = 0;
+    sim.step(IDLE_F(), core.FIXED_DT);
+    const ev = sim.drainEvents();
+    ok('1-A: touching a colony is a disturbance', sim.disturbs === 1 && sim.penalty === mission.HAZ.disturbPenalty && ev.some((e) => e.type === 'disturb'));
+    const sim2 = D1A.createDay1ASim(4), s2 = sim2.sites[0], c2 = sim2.craft;
+    c2.x = s2.x + s2.r + 4; c2.z = s2.z; c2.y = s2.y + 5;
+    sim2.step({ ...IDLE_F(), boost: true }, core.FIXED_DT);
+    ok('1-A: boost wake over a colony is a disturbance', sim2.disturbs === 1);
+    // same run with and without disturbances: the score drops
+    const sc = (k) => { const q = D1A.createDay1ASim(5); q.penalty = k * mission.HAZ.disturbPenalty; q.disturbs = k; q.entries.push({ id: 'x', q: 0.8, stars: 3 }); return mission.missionScore(q, true); };
+    ok('1-A: disturbing life lowers the score', sc(2) < sc(0));
+}
+// hull: an impact at the craft hurts; a hull at zero ends the level
+{
+    const sim = D1A.createDay1ASim(6), c = sim.craft;
+    sim.debris.push({ id: 99, x: c.x, y: Math.max(0, sim.world.height(c.x, c.z)), z: c.z, r: 15, t: 0, warn: 0.01 });
+    c.y = sim.debris[0].y + 2; c.speed = 0;
+    sim.step(IDLE_F(), core.FIXED_DT);
+    ok('hull: a direct impact hurts', sim.hull < 0.75);
+    sim.hurt(5, 'test');
+    ok('hull: zero hull fails the level', sim.phase === 'outcome' && !sim.outcome.success && sim.outcome.stars === 0);
+}
+// 1-B: heat rises in sun, falls in shade and water; overheating hurts
+{
+    const sim = D1B.createDay1BSim(2), c = sim.craft;
+    sim.clouds.forEach((k) => { k.x = 5000; k.r0 = 1; });
+    c.y = 20;
+    for (let i = 0; i < 600; i++) { c.y = 20; sim.step(IDLE_F(), core.FIXED_DT); }
+    const hot = sim.heat;
+    ok('1-B: heat rises in direct sun', hot > 0.15, hot.toFixed(2));
+    for (let i = 0; i < 120; i++) { c.y = -2; c.x = 0; c.z = 0; sim.step(IDLE_F(), core.FIXED_DT); }
+    ok('1-B: water cools the craft', sim.heat < hot * 0.3, sim.heat.toFixed(2));
+    sim.clouds[0].x = 0; sim.clouds[0].z = 0; sim.clouds[0].r0 = 60;
+    sim.heat = 0.5;
+    for (let i = 0; i < 120; i++) { c.y = 20; c.x = 0; c.z = 0; sim.step(IDLE_F(), core.FIXED_DT); }
+    ok('1-B: cloud shadow cools the craft', sim.heat < 0.5 && sim.inShade);
+    sim.heat = 1; sim.clouds[0].x = 5000; const h0 = sim.hull;
+    for (let i = 0; i < 120; i++) { c.y = 20; sim.step(IDLE_F(), core.FIXED_DT); }
+    ok('1-B: overheating hurts the hull', sim.hull < h0);
+}
+// 1-B: the crisis records survivors and lost colonies, and the Sun ends it
+{
+    const r = run(L.levelById('day1b'), 3, D1B.day1BBot);
+    const tags = new Set(r.sim.entries.map((e) => e.tag));
+    ok('1-B: journal has survivors and lost colonies', tags.has('survivor') && tags.has('lost') && tags.has('reacting to light'));
+    ok('1-B: the Sun photo ends the level', r.o.success && r.sim.entries.some((e) => e.id === 'sun') && r.counts.sunPhoto === 1);
+    ok('1-B: captions say hypothesis', r.sim.entries.every((e) => /hypothesis/.test(e.caption)));
+    const sim = D1B.createDay1BSim(3);
+    ok('1-B: the Sun is not a subject before the climb', sim.phase === 'light' && !sim.sites.some((s) => s.id === 'sun'));
 }
 
 console.log(`${passed} passed, ${failed} failed`);

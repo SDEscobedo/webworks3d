@@ -4,17 +4,27 @@
 // three.js part, loaded only in the browser). The other days are listed as
 // "coming soon" so the map shows them locked; to add one, write its logic
 // module and view, then fill in its entry here.
+// A day may hold several levels (part 'A', 'B', ...); a later part unlocks
+// when the one named in `requires` has been completed. kind 'flight' levels
+// are craft missions (FlightPlay.vue, lazy-loaded views in flight/);
+// the others are the creature levels (LevelPlay.vue).
 import { DAYS } from '../timeline.js';
-import { createDay1Sim, day1Bot } from './day1.js';
+import { createDay1ASim, day1ABot } from './day1a.js';
+import { createDay1BSim, day1BBot } from './day1b.js';
 import { createDay5Sim, day5Bot } from './day5.js';
 
 const LEVELS = [
     {
-        id: 'day1', day: 1, title: 'Light on the waters', playable: true,
-        createSim: createDay1Sim, bot: day1Bot, view: 'day1',
-        flourishLabel: 'Grow in the light', crisisLabel: 'The clearing (hypothesis)',
+        id: 'day1a', day: 1, part: 'A', title: 'Dark Waters', playable: true, kind: 'flight',
+        createSim: createDay1ASim, bot: day1ABot, view: 'day1a',
+        mission: 'Photograph the vent life in the dark', missionShort: 'Photograph vent life',
         globeT: 4.4e9, // the hazy early Earth at the axis start
-        controls: { move: 'Drift', action: 'Divide', crisisAction: 'Hold: dive' },
+    },
+    {
+        id: 'day1b', day: 1, part: 'B', title: 'The Clearing', playable: true, kind: 'flight', requires: 'day1a',
+        createSim: createDay1BSim, bot: day1BBot, view: 'day1b',
+        mission: 'Photograph life meeting the light, then the Sun (hypothesis)', missionShort: 'The clearing (hypothesis)',
+        globeT: 4.4e9,
     },
     { id: 'day2', day: 2, title: 'The expanse', playable: false, globeT: 3.8e9 },
     { id: 'day3', day: 3, title: 'Dry land and seed', playable: false, globeT: 2.3e9 },
@@ -32,6 +42,9 @@ const LEVELS = [
 
 export default LEVELS;
 export const levelById = (id) => LEVELS.find((l) => l.id === id) || null;
+export const levelsOfDay = (day) => LEVELS.filter((l) => l.day === day);
+// a level is open when it is playable and the part it requires is done
+export const isUnlocked = (lv, progress) => !!lv && lv.playable && (!lv.requires || !!(progress && progress[lv.requires] && progress[lv.requires].stars > 0));
 export const nextPlayable = (id) => {
     const i = LEVELS.findIndex((l) => l.id === id);
     return LEVELS.slice(i + 1).find((l) => l.playable) || null;

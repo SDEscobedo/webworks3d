@@ -1,4 +1,5 @@
-// Six Days survival: runs one level in the browser. It owns a WebGL canvas,
+// Six Days survival: runs one creature level in the browser (the craft
+// missions of day 1 run in flight/flightRunner.js). It owns a WebGL canvas,
 // the level's logic (stepped at FIXED_DT) and its view, maps the one control
 // scheme (move + action) to the level, and turns the level's events into
 // sounds and effects. The page drives it:
@@ -8,11 +9,10 @@
 import * as THREE from 'three';
 import { FIXED_DT } from './core.js';
 import { createAssets } from '../assets.js';
-import { createDay1View } from './view1.js';
 import { createDay5View } from './view5.js';
 
 // the views of the playable levels, by the key in levels.js
-const VIEWS = { day1: createDay1View, day5: createDay5View };
+const VIEWS = { day5: createDay5View };
 
 const HUD_INTERVAL = 0.08;
 const KEYS = {
