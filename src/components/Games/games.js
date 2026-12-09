@@ -30,4 +30,11 @@ export default [
         alt: 'Swarm Harvest gameplay: hundreds of glowing mining drones stream between a grey carrier and a voxel asteroid veined with green ore, inside a ring of tumbling rubble',
         tagline: 'Set the swarm\'s rules. Strip the rock.',
     },
+    {
+        title: 'Six Days',
+        route: '/g/SixDays',
+        cover: '/games/six-days-cover.webp',
+        alt: 'Six Days: a rotating Earth about 300 million years ago, the supercontinent Pangaea green with forests under a blue atmosphere, white clouds and a southern ice cap',
+        tagline: 'Scrub 4.5 billion years of Earth.',
+    },
 ];
