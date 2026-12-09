@@ -131,7 +131,7 @@ export function createGame(container, onHud) {
         if (s.playing) {
             const next = s.u + dt / PLAY_SECONDS;
             setU(next, true);
-            if (s.u >= 1) { s.playing = false; pushHud(true); }
+            if (s.u >= 1) { s.playing = false; sound.stopAll(); pushHud(true); }
         }
         // auto-rotation pauses for a moment after the viewer turns the globe
         const idle = s.time - s.lastInteract > 4;
@@ -141,7 +141,6 @@ export function createGame(container, onHud) {
         globe.apply(state, cue.strength);
         controls.update();
         pushHud(false);
-        sound.ambient(s.u);
     }
 
     let rafId = 0;
@@ -168,22 +167,23 @@ export function createGame(container, onHud) {
         get u() { return s.u; },
         get playing() { return s.playing; },
         setU(u) { setU(u, false); },
-        nudge(du) { s.playing = false; setU(s.u + du, false); },
+        nudge(du) { if (s.playing) { s.playing = false; sound.stopAll(); } setU(s.u + du, false); },
         togglePlay() {
             s.playing = !s.playing;
+            if (!s.playing) sound.stopAll();
             if (s.playing && s.u >= 1) setU(0, false);
             sound.click();
             pushHud(true);
         },
         stopPlay() {
-            if (s.playing) { s.playing = false; pushHud(true); }
+            if (s.playing) { s.playing = false; sound.stopAll(); pushHud(true); }
         },
         toggleAutoRotate() { s.autoRotate = !s.autoRotate; return s.autoRotate; },
         // hidden tab: stop playback and rendering; visible again: render
         pause() {
             s.playing = false;
             s.hidden = true;
-            sound.quiet();
+            sound.stopAll();
             stop();
             pushHud(true);
         },

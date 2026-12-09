@@ -1,13 +1,15 @@
 // Six Days: synthesized sound (Web Audio API, no audio files).
 // Same pattern as the other games: the AudioContext is created lazily by
 // unlock(), which must be called from a user gesture; every other method is
-// a no-op until then. A quiet low pad whose brightness follows the timeline,
-// a soft low tone when an extinction passes, a faint chime at each day.
+// a no-op until then. Only short, soft cues: a low sine swell when an
+// extinction passes, a faint chime at each day, a click on Play/Pause. There
+// is no continuous sound; stopAll() fades out whatever cue is still ringing
+// (pause, end of timeline, mute, hidden tab).
 
 const MUTE_KEY = 'webworks3d.sixDays.muted';
 const MASTER_LEVEL = 0.22;
 const MAX_VOICES = 6;
-const PAD = [55, 82.5, 110.2, 164.8];
+const FADE = 0.15; // seconds
 
 function readMuted() {
     try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { return false; }
@@ -22,10 +24,7 @@ export function createSound() {
     let master = null;
     let muted = readMuted();
     let voices = 0;
-    const live = new Set();
-    let pad = null; // { gain, filter }
-    let padOn = false;
-    let padU = 0;
+    const live = new Map(); // oscillator -> its gain
 
     function unlock() {
         if (!AC) return;
@@ -36,7 +35,6 @@ export function createSound() {
             master.connect(ctx.destination);
         }
         if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-        if (padOn) startPad();
     }
 
     const ready = () => ctx && ctx.state === 'running' && !muted;
@@ -55,7 +53,7 @@ export function createSound() {
         osc.connect(g);
         g.connect(master);
         voices++;
-        live.add(osc);
+        live.set(osc, g);
         osc.onended = () => {
             live.delete(osc);
             voices--;
@@ -65,35 +63,18 @@ export function createSound() {
         osc.stop(t + attack + dur + 0.02);
     }
 
-    function startPad() {
-        if (!ctx || pad) return;
-        const gain = ctx.createGain();
-        gain.gain.value = 0;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.Q.value = 0.8;
-        filter.frequency.value = 200;
-        filter.connect(gain);
-        gain.connect(master);
-        PAD.forEach((f, i) => {
-            const o = ctx.createOscillator();
-            o.type = i % 2 ? 'sine' : 'triangle';
-            o.frequency.value = f;
-            o.detune.value = (i - 1.5) * 4;
-            o.connect(filter);
-            live.add(o);
-            o.start();
-        });
-        pad = { gain, filter };
-        setPad(padU);
-    }
-
-    function setPad(u) {
-        padU = u;
-        if (!pad) return;
+    // fade out and stop every cue still sounding
+    function stopAll() {
+        if (!ctx) return;
         const t = ctx.currentTime;
-        pad.gain.gain.setTargetAtTime(padOn ? 0.09 : 0, t, 0.4);
-        pad.filter.frequency.setTargetAtTime(180 + 900 * u, t, 0.3);
+        for (const [osc, g] of live) {
+            try {
+                g.gain.cancelScheduledValues(t);
+                g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), t);
+                g.gain.linearRampToValueAtTime(0, t + FADE);
+                osc.stop(t + FADE + 0.01);
+            } catch (e) { /* already stopped */ }
+        }
     }
 
     return {
@@ -102,32 +83,23 @@ export function createSound() {
         setMuted(v) {
             muted = !!v;
             writeMuted(muted);
-            if (ctx) master.gain.setTargetAtTime(muted ? 0 : MASTER_LEVEL, ctx.currentTime, 0.02);
+            if (muted) stopAll();
+            if (ctx) master.gain.setTargetAtTime(muted ? 0 : MASTER_LEVEL, ctx.currentTime, 0.03);
         },
-        // the pad plays while the page runs; quiet() fades it (pause, hidden tab)
-        ambient(u) {
-            const wasOn = padOn;
-            padOn = true;
-            if (ctx && !pad) startPad();
-            if (!wasOn || Math.abs(u - padU) > 0.004) setPad(u);
-        },
-        quiet() {
-            padOn = false;
-            if (pad) setPad(padU);
-        },
+        stopAll,
         extinction() { tone({ type: 'sine', f0: 70, f1: 42, dur: 1.4, peak: 0.25, attack: 0.03 }); },
         day() { tone({ type: 'sine', f0: 660, dur: 0.9, peak: 0.05, attack: 0.02 }); tone({ type: 'sine', f0: 990, dur: 0.7, peak: 0.025, attack: 0.02 }); },
         click() { tone({ type: 'triangle', f0: 880, dur: 0.03, peak: 0.03 }); },
         get _debug() {
-            return { state: ctx ? ctx.state : 'none', padOn, liveSources: live.size, voices };
+            return { state: ctx ? ctx.state : 'none', liveSources: live.size, voices };
         },
         dispose() {
-            for (const src of live) {
+            for (const src of live.keys()) {
                 try { src.onended = null; src.stop(); } catch (e) { /* not started or already stopped */ }
                 try { src.disconnect(); } catch (e) { /* ignore */ }
             }
             live.clear();
-            pad = null;
+            voices = 0;
             if (ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
             const closing = ctx;
             ctx = null;
