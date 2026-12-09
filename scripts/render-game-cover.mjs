@@ -1,9 +1,10 @@
 // Renders a game's cover image (public/games/<game>-cover.webp) from the real
-// game, using its dev-only test hook (window.__asteroidMiner, window.__orbitSlinger).
+// game, using its dev-only test hook (window.__asteroidMiner, window.__orbitSlinger,
+// window.__lightClock).
 //
 // Usage (Node 22+, google-chrome installed):
 //   npx vite --port 5199 --strictPort &      # dev server: the hooks exist only in dev
-//   node scripts/render-game-cover.mjs http://localhost:5199 [asteroid-miner|orbit-slinger]
+//   node scripts/render-game-cover.mjs http://localhost:5199 [asteroid-miner|orbit-slinger|light-clock]
 //
 // It drives headless Chrome over the DevTools protocol (no npm dependencies),
 // composes a still from the game, hides the HTML overlay and saves a
@@ -22,6 +23,8 @@ const W = 1200, H = 750;
 const profile = `${tmpdir()}/render-game-cover-${process.pid}`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// WebP quality; dense starfields compress poorly, so Light Clock uses less
+const QUALITY = { 'light-clock': 78 };
 // One composition per game. Each loads the game page, freezes a scene and
 // hides the HTML overlay; the caller takes the screenshot.
 const COMPOSE = {
@@ -127,6 +130,35 @@ const COMPOSE = {
         })()`);
         await sleep(400);
     },
+
+    async 'light-clock'(send, ev) {
+        // forward view at 0.88c: the sky crowded and blueshifted ahead, the
+        // two clocks and the station on top, a few ticks into the run
+        const BETA = 0.88, RUN = 5.2;
+        await send('Page.navigate', { url: `${BASE}/g/LightClock` });
+        await sleep(2500);
+        if (!(await ev('!!window.__lightClock'))) throw new Error('test hook missing: run against the vite dev server');
+        await ev(`(() => {
+            const g = window.__lightClock, d = g._debug;
+            d.setBeta(${BETA});
+            g.resetClocks();
+            d.advance(${RUN});
+            d.state.stationX = 0.3; // the station just under the ship's ruler
+            g.togglePause();
+            // panels move to the top (the card's text sits at the bottom);
+            // every HTML label is hidden, only the canvas shows
+            const L = '#app > div > div:nth-child(2)';
+            const css = document.createElement('style');
+            css.textContent = '#app > div > *:nth-child(n+3) { display: none !important; }'
+                + L + ' { flex-direction: column-reverse !important; }'
+                + L + ' > div:first-child > *, ' + L + ' > div:nth-child(2) { display: none !important; }'
+                + L + ' .cap, ' + L + ' .ptitle, ' + L + ' .pcount { display: none !important; }'
+                + L + ' > div:last-child { padding: 14px 14px 0 !important; gap: 12px !important; }'
+                + ' canvas { filter: brightness(1.1) contrast(1.05) saturate(1.15); }';
+            document.head.appendChild(css);
+        })()`);
+        await sleep(600);
+    },
 };
 
 const chrome = spawn('google-chrome', [
@@ -163,7 +195,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
     if (!COMPOSE[GAME]) throw new Error(`unknown game ${GAME}; one of: ${Object.keys(COMPOSE).join(', ')}`);
     await COMPOSE[GAME](send, ev);
-    const shot = await send('Page.captureScreenshot', { format: 'webp', quality: 92 });
+    const shot = await send('Page.captureScreenshot', { format: 'webp', quality: QUALITY[GAME] ?? 92 });
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, Buffer.from(shot.result.data, 'base64'));
     console.log(`wrote ${OUT} (${Math.round(Buffer.from(shot.result.data, 'base64').length / 1024)} KB)`);
