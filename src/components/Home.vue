@@ -14,6 +14,9 @@
             <li class="rounded bg-blue-300" v-for="modelG in modelsG" :key="modelG">
                 <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/p/${modelG}`">{{modelG.replaceAll("_", " ")}}</router-link>
             </li>
+            <li class="rounded bg-orange-200" v-for="game in modelsGames" :key="game.path">
+                <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/g/${game.path}`">{{game.label}}</router-link>
+            </li>
              <li class="rounded bg-gray-300" v-for="model in models" :key="model">
                 <router-link class="text-lg flex items-center justify-center p-8 h-full w-full transition hover:shadow-blue-500 hover:shadow-2xl" :to="`/${model}`">{{model.replaceAll("_", " ")}}</router-link>
             </li>
@@ -30,7 +33,8 @@ export default {
         return{
             models: ["Sci-fi_Container_Game"],
             modelsV: ["cube"],
-            modelsG: ["Geometry", "Particles"]
+            modelsG: ["Geometry", "Particles"],
+            modelsGames: [{ path: "AsteroidMiner", label: "Asteroid Miner" }]
         }
     },
     components: { Footer },
