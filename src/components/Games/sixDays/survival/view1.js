@@ -19,7 +19,7 @@ export function createDay1View(a, scene, camera) {
         uniform float uHaze, uUV, uWarn, uTime;
         void main() {
             float y = max(vDir.y, 0.0);
-            vec3 hazeLow = vec3(0.42, 0.2, 0.07), hazeTop = vec3(0.12, 0.05, 0.025);
+            vec3 hazeLow = vec3(0.62, 0.3, 0.1), hazeTop = vec3(0.2, 0.08, 0.035);
             vec3 hazy = mix(hazeLow, hazeTop, pow(y, 0.6));
             // breaks in the haze: brighter, slowly drifting
             vec2 p = vDir.xz / (0.25 + y) * 2.0 + vec2(uTime * 0.02, uTime * 0.013);
@@ -88,7 +88,7 @@ export function createDay1View(a, scene, camera) {
                 // the edge of the playable sea fades into the haze
                 float e = smoothstep(uRadius - 3.0, uRadius + 4.0, length(p));
                 float dist = length(vPos - uCam);
-                vec3 haze = mix(vec3(0.2, 0.25, 0.3), vec3(0.24, 0.12, 0.05), uHaze);
+                vec3 haze = mix(vec3(0.45, 0.55, 0.65), vec3(0.5, 0.24, 0.08), uHaze);
                 c = mix(c, c * 0.35, e);
                 c = mix(c, haze, smoothstep(40.0, 150.0, dist));
                 gl_FragColor = vec4(c, uOpacity);
@@ -104,7 +104,7 @@ export function createDay1View(a, scene, camera) {
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         uniforms: { uK: { value: 1 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: 'varying vec2 vUv; uniform float uK; void main(){ float k = pow(1.0 - vUv.y, 1.6) * 0.16; gl_FragColor = vec4(vec3(1.0, 0.75, 0.42) * k * uK, 1.0); }',
+        fragmentShader: 'varying vec2 vUv; uniform float uK; void main(){ float k = pow(1.0 - vUv.y, 1.4) * 0.3; gl_FragColor = vec4(vec3(1.0, 0.75, 0.42) * k * uK, 1.0); }',
     }));
     const shaftGeo = a.track(new THREE.CylinderGeometry(0.55, 1, 1, 32, 1, true));
     shaftGeo.translate(0, 0.5, 0);
@@ -206,8 +206,8 @@ export function createDay1View(a, scene, camera) {
             focus.set(c.x, colonyY, c.z);
             sparks.update(dt, -2);
             // low oblique camera, a little lower and closer in the crisis
-            want.set(c.x, (crisis ? 7 : 8.5) + 0.04 * n, c.z + 12 + 0.03 * n);
-            look.set(c.x, colonyY * 0.5, c.z - 4);
+            want.set(c.x, (crisis ? 4.8 : 5.4) + 0.03 * n, c.z + 10 + 0.03 * n);
+            look.set(c.x, colonyY * 0.5, c.z - 5);
             cam.update(dt, want, look, 3);
         },
     };

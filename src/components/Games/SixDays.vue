@@ -36,8 +36,8 @@
                 &larr;&rarr; time (Shift: fine) &middot; Home/End<br />Space play &middot; D six days &middot; 1&ndash;6 a day<br />R rotation &middot; M sound &middot; drag/scroll the globe
             </p>
 
-            <button class="ctl absolute z-20 bottom-2 right-2 sm:right-3" :class="rotate ? 'on' : ''" :aria-pressed="rotate" title="Auto-rotation (R)" @click.stop="toggleRotate">Rotate</button>
-            <button class="ctl absolute z-20 bottom-2 left-2 sm:left-3" :aria-pressed="mode === 'explore'" :title="mode === 'map' ? 'Explore Earth history freely (E)' : 'Back to the levels (E)'" @click.stop="toggleMode">{{ mode === 'map' ? 'Explore' : 'Levels' }}</button>
+            <button v-show="!intro" class="ctl absolute z-20 bottom-2 right-2 sm:right-3" :class="rotate ? 'on' : ''" :aria-pressed="rotate" title="Auto-rotation (R)" @click.stop="toggleRotate">Rotate</button>
+            <button v-show="!intro" class="ctl absolute z-20 bottom-2 left-2 sm:left-3" :aria-pressed="mode === 'explore'" :title="mode === 'map' ? 'Explore Earth history freely (E)' : 'Back to the levels (E)'" @click.stop="toggleMode">{{ mode === 'map' ? 'Explore' : 'Levels' }}</button>
 
             <p v-if="flying" class="absolute left-1/2 -translate-x-1/2 bottom-12 z-10 pointer-events-none rounded bg-slate-950/70 px-3 py-1 text-sm text-cyan-100">Travelling to Day {{ flying.day }}&hellip;</p>
 
@@ -158,6 +158,7 @@
 </template>
 
 <script>
+import { markRaw } from 'vue';
 import { createGame } from './sixDays/game.js';
 import { createSound } from './sixDays/sound.js';
 import LevelPlay from './sixDays/LevelPlay.vue';
@@ -192,6 +193,7 @@ export default {
         this.days = DAYS;
         this.preprint = PREPRINT;
         this.spans = daySpans();
+        LEVELS.forEach(markRaw); // static: never wrap them in proxies
         this.levels = LEVELS;
         this.ticks = TICKS.map((T) => ({ T, u: uOf(T), label: formatShort(T), minor: MINOR_TICKS.has(T) }));
     },
@@ -261,7 +263,7 @@ export default {
             this.intro = null;
             this.flying = lv;
             this.game.flyTo(uOf(lv.globeT), 1.4, () => {
-                if (this.flying !== lv) return;
+                if (!this.flying || this.flying.id !== lv.id) return;
                 this.flying = null;
                 this.intro = lv;
             });

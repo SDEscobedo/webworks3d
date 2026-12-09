@@ -7,9 +7,10 @@
         <div v-if="hud.threat > 0" class="absolute inset-x-0 bottom-0 h-1/3 pointer-events-none threat" :style="{ opacity: hud.threat }"></div>
 
         <!-- title, phase, meters -->
-        <div class="absolute top-2 left-2 z-10 pointer-events-none w-[min(19rem,calc(100%-6.5rem))]">
-            <p class="text-[0.62rem] sm:text-xs font-mono tracking-widest" :style="{ color: level.data.color }">DAY {{ level.day }} &middot; {{ level.title.toUpperCase() }}</p>
-            <p class="text-sm sm:text-base font-semibold" :class="phaseClass">{{ phaseLabel }}<span class="font-mono font-normal text-slate-300"> &middot; {{ timerText }}</span></p>
+        <div class="absolute top-2 left-2 z-10 pointer-events-none w-[min(19rem,calc(100%-6.5rem))] rounded bg-slate-950/55 px-2 py-1">
+            <p class="text-[0.62rem] sm:text-xs font-mono tracking-widest" :style="{ color: level.data.color }">DAY {{ level.day }}<span class="hidden sm:inline"> &middot; {{ level.title.toUpperCase() }}</span></p>
+            <p class="text-sm sm:text-base font-semibold leading-tight" :class="phaseClass">{{ phaseLabel }}</p>
+            <p class="text-[0.7rem] sm:text-xs font-mono text-slate-300">{{ timerText }}</p>
             <div class="meter mt-1" aria-label="Survival">
                 <span class="lbl">Survival</span>
                 <div class="bar"><div class="fill" :style="{ width: pct(hud.survival), background: survivalColor }"></div></div>
@@ -34,7 +35,7 @@
         </div>
 
         <!-- phase banner: one plain line -->
-        <p class="absolute left-1/2 -translate-x-1/2 top-[6.6rem] sm:top-3 z-10 pointer-events-none w-[94%] sm:w-[34rem] text-center text-[0.72rem] sm:text-sm leading-snug rounded px-2 py-1 banner" :class="hud.phase === 'flourish' ? '' : 'crisis'" aria-live="polite">{{ hud.caption }}</p>
+        <p class="absolute left-1/2 -translate-x-1/2 top-[7rem] sm:top-3 z-10 pointer-events-none w-[94%] sm:w-[34rem] text-center text-[0.72rem] sm:text-sm leading-snug rounded px-2 py-1 banner" :class="hud.phase === 'flourish' ? '' : 'crisis'" aria-live="polite">{{ hud.caption }}</p>
 
         <!-- the level's gauge (depth, height) -->
         <div v-if="hud.gauge" class="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-10 pointer-events-none flex flex-col items-center gap-1">

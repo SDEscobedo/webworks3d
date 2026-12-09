@@ -71,6 +71,7 @@ export function createDay5View(a, scene, camera, sim) {
     // ---------- the coast: cliffs, the shelter, decoy notches ----------
     const rockMat = a.trackMaterial(new THREE.MeshStandardMaterial({ color: lin(0x8a7560), roughness: 0.95, flatShading: true }));
     const greenMat = a.trackMaterial(new THREE.MeshStandardMaterial({ color: lin(0x3f6a2c), roughness: 1, flatShading: true }));
+    const rockCol = rockMat.color.clone(), greenCol = greenMat.color.clone();
     const darkMat = a.trackMaterial(new THREE.MeshBasicMaterial({ color: lin(0x0b0806) }));
     const cliffGeo = a.track(new THREE.BoxGeometry(14, 16, 12));
     const coast = new THREE.Group();
@@ -108,8 +109,8 @@ export function createDay5View(a, scene, camera, sim) {
         const real = i === 0;
         const n = new THREE.Mesh(notchGeo, darkMat);
         n.rotation.y = Math.PI / 2;
-        n.position.set(C.xCoast - 0.05 + 0.1, real ? 2.6 : 3.4, z);
-        n.scale.set(real ? 7 : 3.5, real ? 5 : 2.4, 1);
+        n.position.set(C.xCoast + 0.05, real ? 2.6 : 2.4 + (i % 2) * 0.8, z);
+        n.scale.set(real ? 6 : 4 + (i % 3), real ? 4.2 : 3 + (i % 2), 1);
         coast.add(n);
         if (real) {
             const ledge = new THREE.Mesh(ledgeGeo, rockMat);
@@ -133,20 +134,26 @@ export function createDay5View(a, scene, camera, sim) {
     sun.position.set(30, 50, 20);
     scene.add(sun);
     const fireLight = new THREE.DirectionalLight(lin(0xff6a20), 0);
-    fireLight.position.set(80, 10, 0);
+    fireLight.position.set(80, 30, 0);
     scene.add(fireLight);
 
     // ---------- fish swarms ----------
-    const fishGeo = a.track(new THREE.ConeGeometry(0.16, 0.62, 4));
+    const fishGeo = a.track(new THREE.ConeGeometry(0.26, 1.0, 4));
     fishGeo.rotateZ(-Math.PI / 2); // nose along +x
     const fishMat = a.trackMaterial(new THREE.MeshStandardMaterial({ color: lin(0xcfe6f2), metalness: 0.4, roughness: 0.35, emissive: lin(0x1d4a5a), emissiveIntensity: 0.6 }));
     const fish = new THREE.InstancedMesh(fishGeo, fishMat, FISH);
     fish.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(fish);
+    const schoolGlow = sim.schools.map(() => {
+        const g = new THREE.Mesh(a.track(new THREE.CircleGeometry(1, 24)), a.trackMaterial(new THREE.MeshBasicMaterial({ map: tex, color: lin(0x9fe8ff), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })));
+        g.rotation.x = -Math.PI / 2;
+        scene.add(g);
+        return g;
+    });
     const fishOff = Array.from({ length: C.fishPerSchool }, (_, i) => [Math.random() * Math.PI * 2, 0.4 + Math.random(), (Math.random() - 0.5) * 0.6, 0.8 + Math.random() * 0.8]);
 
     // ---------- creatures ----------
-    const reptMat = a.trackMaterial(new THREE.MeshStandardMaterial({ color: lin(0x41607a), roughness: 0.6, flatShading: true }));
+    const reptMat = a.trackMaterial(new THREE.MeshStandardMaterial({ color: lin(0x3f7fa8), roughness: 0.6, flatShading: true }));
     const bellyMat = a.trackMaterial(new THREE.MeshStandardMaterial({ color: lin(0xc9d2c0), roughness: 0.7, flatShading: true }));
     const sphereGeo = a.track(new THREE.SphereGeometry(1, 12, 8));
     const finGeo = a.track(new THREE.ConeGeometry(0.5, 1.4, 3));
@@ -164,7 +171,7 @@ export function createDay5View(a, scene, camera, sim) {
         g.userData = { tail, fl };
         return g;
     }
-    const reptile = makeSwimmer(reptMat, 1);
+    const reptile = makeSwimmer(reptMat, 1.35);
     scene.add(reptile);
     const monMat = a.trackMaterial(new THREE.MeshStandardMaterial({ color: lin(0x1d2a26), roughness: 0.5, flatShading: true, emissive: lin(0x150404) }));
     const monsters = sim.predators.map(() => {
@@ -176,7 +183,8 @@ export function createDay5View(a, scene, camera, sim) {
         return m;
     });
     // monster shadows: dark ellipses that read from above
-    const shadowMat = a.trackMaterial(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+    const shadowMat = a.trackMaterial(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
+    const pShadowMat = a.trackMaterial(new THREE.MeshBasicMaterial({ color: 0x000000, map: tex, transparent: true, opacity: 0.45, depthWrite: false }));
     const shadowGeo = a.track(new THREE.CircleGeometry(1, 20));
     shadowGeo.rotateX(-Math.PI / 2);
     const monShadows = monsters.map(() => { const s = new THREE.Mesh(shadowGeo, shadowMat); s.scale.set(6, 1, 2.4); scene.add(s); return s; });
@@ -198,7 +206,7 @@ export function createDay5View(a, scene, camera, sim) {
     ptero.scale.setScalar(1.3);
     ptero.visible = false;
     scene.add(ptero);
-    const playerShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    const playerShadow = new THREE.Mesh(shadowGeo, pShadowMat);
     scene.add(playerShadow);
 
     // updrafts: rising specks
@@ -291,13 +299,19 @@ export function createDay5View(a, scene, camera, sim) {
             seaU.uCam.value.copy(camera.position);
             hemi.intensity = 0.9 - fire * 0.45;
             sun.intensity = 1.1 - fire * 0.8 + flashK;
-            fireLight.intensity = fire * 1.4;
+            fireLight.intensity = fire * 0.9;
+            rockMat.color.copy(rockCol).multiplyScalar(1 - 0.55 * fire);
+            greenMat.color.copy(greenCol).multiplyScalar(1 - 0.7 * fire);
             scene.background = null;
 
             // fish
             let n = 0;
-            sim.schools.forEach((s) => {
+            sim.schools.forEach((s, si) => {
                 const cnt = Math.round(s.count);
+                const gl = schoolGlow[si];
+                gl.position.set(s.x, 0.03, s.z);
+                gl.scale.setScalar(s.r * 2.2);
+                gl.material.opacity = (0.15 + 0.3 * cnt / C.fishPerSchool) * (1 - 0.6 * fire);
                 const hd = Math.atan2(s.vz, s.vx);
                 for (let i = 0; i < cnt && i < C.fishPerSchool; i++) {
                     const o = fishOff[i];
@@ -335,7 +349,7 @@ export function createDay5View(a, scene, camera, sim) {
             playerShadow.position.set(me.x, 0.02, me.z);
             const sy = inAir ? 1.5 - me.h * 0.6 : 0;
             playerShadow.visible = inAir;
-            playerShadow.scale.set(sy * 1.6, 1, sy);
+            playerShadow.scale.set(sy * 1.3, 1, sy * 0.9);
 
             sim.predators.forEach((p, i) => {
                 const m = monsters[i];
@@ -401,9 +415,12 @@ export function createDay5View(a, scene, camera, sim) {
             fwd.x = Math.cos(yaw); fwd.z = Math.sin(yaw);
             const y = playerY(me);
             focus.set(me.x, y, me.z);
-            const dist = inAir ? 15 : 13, hgt = inAir ? 8 + me.h * 3 : 9;
+            const crisisCam = sim.phase === 'crisis' || (sim.phase === 'outcome' && sim.front.active);
+            const dist = crisisCam ? 16 : inAir ? 15 : 13;
+            const hgt = crisisCam ? 26 : inAir ? 8 + me.h * 3 : 9;
+            const ahead = crisisCam ? 4 : 7;
             want.set(me.x - fwd.x * dist, hgt, me.z - fwd.z * dist);
-            look.set(me.x + fwd.x * 7, y * 0.6, me.z + fwd.z * 7);
+            look.set(me.x + fwd.x * ahead, y * 0.6, me.z + fwd.z * ahead);
             cam.update(dt, want, look, 3.5);
         },
     };

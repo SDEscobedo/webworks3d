@@ -227,6 +227,8 @@ export function createDay5Sim(seed = 1) {
         for (const u of sim.updrafts) if (dist2(u.x, u.z, me.x, me.z) < u.r * u.r) me.inUpdraft = true;
         const climbing = !input.action;
         me.h = clamp01(me.h + (input.action ? -C.diveRate : (me.inUpdraft ? 1.6 : C.climbRate)) * dt);
+        // perched in the shelter: stay down until you fly out of it
+        if (me.sheltered && dist2(me.x, me.z, sim.shelter.x, sim.shelter.z) < sim.shelter.r * sim.shelter.r) me.h = 0;
         me.skimming = me.h < 0.14;
         if (me.inUpdraft) {
             if (sim.phase !== 'crisis') sim.heal(C.updraftHeal * dt);

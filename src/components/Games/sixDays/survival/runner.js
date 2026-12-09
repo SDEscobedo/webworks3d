@@ -99,6 +99,7 @@ export function createLevelRunner(container, level, { sound, seed = (Date.now() 
 
     // ---------- loop ----------
     let paused = false, hidden = false, reported = false;
+    let autoBot = false; // dev test hook only
     let acc = 0, time = 0, hudTimer = 0;
     function actionLabel() {
         const c = level.controls;
@@ -137,7 +138,7 @@ export function createLevelRunner(container, level, { sound, seed = (Date.now() 
             acc += dt;
             let n = 0;
             while (acc >= FIXED_DT && n < 8) {
-                sim.step(readInput(), FIXED_DT);
+                sim.step(autoBot ? level.bot(sim) : readInput(), FIXED_DT);
                 acc -= FIXED_DT;
                 n++;
                 handle(sim.drainEvents());
@@ -230,6 +231,7 @@ export function createLevelRunner(container, level, { sound, seed = (Date.now() 
                 }
                 view.update(sim, 1 / 60, time += 1 / 60);
             },
+            setBot(v) { autoBot = !!v; },
             renderNow() { view.update(sim, 1 / 60, time); renderer.render(scene, camera); },
         };
         window.__sixDaysLevel = api;
