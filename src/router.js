@@ -23,6 +23,11 @@ const routes = [
         component: () => import('./components/Games/LightClock.vue'),
     },
     {
+        path: '/g/SwarmHarvest',
+        name: 'SwarmHarvest',
+        component: () => import('./components/Games/SwarmHarvest.vue'),
+    },
+    {
         path: '/:model',
         name: 'Model',
         component: () => import('./components/Model.vue'),
