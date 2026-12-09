@@ -192,28 +192,28 @@ const COMPOSE = {
     },
 
     async 'six-days'(send, ev) {
-        // Pangaea about 300 million years ago, green with the first great
-        // forests, the globe high in the frame (the card's text sits below)
-        const T = 300e6;
+        // Day 5 of the survival game: a pterosaur over the Mesozoic sea,
+        // heading for the cliffs, high in the frame (the card's text sits below)
         await send('Page.navigate', { url: `${BASE}/g/SixDays` });
         await sleep(2500);
         if (!(await ev('!!window.__sixDays'))) throw new Error('test hook missing: run against the vite dev server');
+        await ev(`document.querySelector('button[aria-label^="Day 5:"]').click()`);
+        await sleep(4000);
+        await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Begin').click()`);
+        await sleep(2000);
+        if (!(await ev('!!window.__sixDaysLevel'))) throw new Error('level did not start');
         await ev(`(() => {
             const css = document.createElement('style');
-            css.textContent = '#app > div > div:last-child, #app > div > div:first-child > *:not(:first-child) { display: none !important; }'
+            css.textContent = '.z-40 > *:not(:first-child) { display: none !important; }'
                 + ' canvas { filter: contrast(1.05) saturate(1.1); }';
             document.head.appendChild(css);
-        })()`);
-        await sleep(400);
-        await ev(`(() => {
-            const g = window.__sixDays, d = g._debug;
-            g.toggleAutoRotate();
-            d.setT(${T});
-            d.globe.spin.rotation.y = -1.25;
-            d.controls.target.set(0, -0.3, 0);
-            d.camera.position.set(0.3, 0.6, 4.9);
-            d.controls.update();
-            d.advance(0.2);
+            const r = window.__sixDaysLevel, d = r._debug;
+            d.setBot(true);
+            d.advance(96);
+            r.pause();
+            const me = d.sim.player;
+            me.h = 0.75;
+            for (let i = 0; i < 90; i++) d.renderNow();
         })()`);
         await sleep(800);
     },

@@ -32,13 +32,12 @@ export function createDay5View(a, scene, camera, sim) {
             fire += vec3(0.25, 0.08, 0.02) * fbm2(vDir.xz * 3.0 + uTime * 0.05);
             vec3 c = mix(day, fire, uFire);
             c += vec3(1.0, 0.95, 0.85) * uFlash * (0.3 + 0.7 * pow(east, 2.0));
-            if (vDir.y < 0.0) c *= 0.6;
             gl_FragColor = vec4(c, 1.0);
         }`, skyU));
 
     // ---------- the sea ----------
     const seaU = { uTime: { value: 0 }, uFire: { value: 0 }, uFrontX: { value: 999 }, uCam: { value: new THREE.Vector3() }, uFlash: { value: 0 } };
-    const sea = new THREE.Mesh(a.track(new THREE.PlaneGeometry(600, 600, 1, 1)), a.trackMaterial(new THREE.ShaderMaterial({
+    const sea = new THREE.Mesh(a.track(new THREE.PlaneGeometry(1600, 1600, 1, 1)), a.trackMaterial(new THREE.ShaderMaterial({
         uniforms: seaU,
         vertexShader: 'varying vec3 vPos; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
         fragmentShader: /* glsl */ `

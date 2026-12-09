@@ -34,7 +34,7 @@ export default [
         title: 'Six Days',
         route: '/g/SixDays',
         cover: '/games/six-days-cover.webp',
-        alt: 'Six Days: a rotating Earth about 300 million years ago, the supercontinent Pangaea green with forests under a blue atmosphere, white clouds and a southern ice cap',
-        tagline: 'Scrub 4.5 billion years of Earth.',
+        alt: 'Six Days, day 5: a pterosaur glides over a Mesozoic sea toward pale cliffs topped with conifers, a dark overhang and circling birds on the left, fish glinting below',
+        tagline: 'Grow, then survive each day\'s crisis.',
     },
 ];

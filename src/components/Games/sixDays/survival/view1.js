@@ -28,7 +28,6 @@ export function createDay1View(a, scene, camera) {
             vec3 clear = mix(vec3(0.55, 0.62, 0.7), vec3(0.16, 0.32, 0.62), pow(y, 0.5));
             vec3 c = mix(clear, hazy, uHaze);
             c += vec3(0.5, 0.25, 0.9) * (uUV * 0.55 + uWarn * 0.15 * (0.5 + 0.5 * sin(uTime * 22.0)));
-            if (vDir.y < 0.0) c *= 0.4;
             gl_FragColor = vec4(c, 1.0);
         }`, skyU);
     scene.add(sky);
@@ -94,7 +93,7 @@ export function createDay1View(a, scene, camera) {
                 gl_FragColor = vec4(c, uOpacity);
             }`,
     }));
-    const water = new THREE.Mesh(a.track(new THREE.PlaneGeometry(400, 400, 1, 1)), waterMat);
+    const water = new THREE.Mesh(a.track(new THREE.PlaneGeometry(1600, 1600, 1, 1)), waterMat);
     water.rotation.x = -Math.PI / 2;
     water.renderOrder = 1;
     scene.add(water);
