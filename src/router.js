@@ -28,6 +28,11 @@ const routes = [
         component: () => import('./components/Games/SwarmHarvest.vue'),
     },
     {
+        path: '/g/SixDays',
+        name: 'SixDays',
+        component: () => import('./components/Games/SixDays.vue'),
+    },
+    {
         path: '/p/Particles',
         name: 'Particles',
         component: () => import('./components/ProceduralModels/Particles.vue'),
