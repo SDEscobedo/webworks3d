@@ -1,10 +1,11 @@
 // Renders a game's cover image (public/games/<game>-cover.webp) from the real
 // game, using its dev-only test hook (window.__asteroidMiner, window.__orbitSlinger,
-// window.__lightClock, window.__swarmHarvest).
+// window.__lightClock, window.__swarmHarvest,
+// window.__sixDays).
 //
 // Usage (Node 22+, google-chrome installed):
 //   npx vite --port 5199 --strictPort &      # dev server: the hooks exist only in dev
-//   node scripts/render-game-cover.mjs http://localhost:5199 [asteroid-miner|orbit-slinger|light-clock|swarm-harvest]
+//   node scripts/render-game-cover.mjs http://localhost:5199 [asteroid-miner|orbit-slinger|light-clock|swarm-harvest|six-days]
 //
 // It drives headless Chrome over the DevTools protocol (no npm dependencies),
 // composes a still from the game, hides the HTML overlay and saves a
@@ -188,6 +189,33 @@ const COMPOSE = {
             document.head.appendChild(css);
         })()`);
         await sleep(600);
+    },
+
+    async 'six-days'(send, ev) {
+        // Pangaea about 300 million years ago, green with the first great
+        // forests, the globe high in the frame (the card's text sits below)
+        const T = 300e6;
+        await send('Page.navigate', { url: `${BASE}/g/SixDays` });
+        await sleep(2500);
+        if (!(await ev('!!window.__sixDays'))) throw new Error('test hook missing: run against the vite dev server');
+        await ev(`(() => {
+            const css = document.createElement('style');
+            css.textContent = '#app > div > div:last-child, #app > div > div:first-child > *:not(:first-child) { display: none !important; }'
+                + ' canvas { filter: contrast(1.05) saturate(1.1); }';
+            document.head.appendChild(css);
+        })()`);
+        await sleep(400);
+        await ev(`(() => {
+            const g = window.__sixDays, d = g._debug;
+            g.toggleAutoRotate();
+            d.setT(${T});
+            d.globe.spin.rotation.y = -1.25;
+            d.controls.target.set(0, -0.3, 0);
+            d.camera.position.set(0.3, 0.6, 4.9);
+            d.controls.update();
+            d.advance(0.2);
+        })()`);
+        await sleep(800);
     },
 };
 
