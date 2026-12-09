@@ -16,4 +16,11 @@ export default [
         alt: 'Orbit Slinger gameplay: a probe trailing a glowing blue arc swings over a banded blue gas giant and its moons toward a green beacon ring',
         tagline: 'Bend gravity. Hit the beacon.',
     },
+    {
+        title: 'Light Clock',
+        route: '/g/LightClock',
+        cover: '/games/light-clock-cover.webp',
+        alt: 'Light Clock at 0.88c: stars crowd and turn blue toward the heading inside a glowing ring, above two light clocks, one still and one tracing a zig-zag, and a contracted space station',
+        tagline: 'Ride near light speed. Watch time stretch.',
+    },
 ];

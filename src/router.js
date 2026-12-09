@@ -18,6 +18,11 @@ const routes = [
         component: () => import('./components/Games/OrbitSlinger.vue'),
     },
     {
+        path: '/g/LightClock',
+        name: 'LightClock',
+        component: () => import('./components/Games/LightClock.vue'),
+    },
+    {
         path: '/:model',
         name: 'Model',
         component: () => import('./components/Model.vue'),
