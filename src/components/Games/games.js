@@ -23,4 +23,11 @@ export default [
         alt: 'Light Clock at 0.88c: stars crowd and turn blue toward the heading inside a glowing ring, above two light clocks, one still and one tracing a zig-zag, and a contracted space station',
         tagline: 'Ride near light speed. Watch time stretch.',
     },
+    {
+        title: 'Swarm Harvest',
+        route: '/g/SwarmHarvest',
+        cover: '/games/swarm-harvest-cover.webp',
+        alt: 'Swarm Harvest gameplay: hundreds of glowing mining drones stream between a grey carrier and a voxel asteroid veined with green ore, inside a ring of tumbling rubble',
+        tagline: 'Set the swarm\'s rules. Strip the rock.',
+    },
 ];
