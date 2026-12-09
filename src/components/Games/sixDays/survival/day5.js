@@ -76,6 +76,7 @@ export function createDay5Sim(seed = 1) {
     sim.threat = 0;
     sim.gauge = null;
     sim.fishEaten = 0;
+    sim.crisisLeft = null; // seconds until the front passes the cliffs
     let debrisTimer = 0;
     let prevAction = false;
 
@@ -252,6 +253,7 @@ export function createDay5Sim(seed = 1) {
         const f = sim.front;
         if (!f.active) { f.active = true; sim.emit('front'); }
         f.x -= C.frontSpeed * dt;
+        sim.crisisLeft = Math.max(0, (f.x - (C.xCoast - 4)) / C.frontSpeed);
         const sh = sim.shelter;
         const wasSheltered = me.sheltered;
         me.sheltered = dist2(me.x, me.z, sh.x, sh.z) < sh.r * sh.r && me.h < 0.5;

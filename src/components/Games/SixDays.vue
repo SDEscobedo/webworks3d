@@ -5,7 +5,7 @@
             <div ref="stage" class="absolute inset-0"></div>
 
             <div class="absolute top-3 left-14 sm:left-16 z-10 pointer-events-none max-w-[calc(100%-8.5rem)]">
-                <p class="text-[0.65rem] sm:text-xs font-mono tracking-widest text-cyan-300/80">SIX DAYS &middot; EARTH HISTORY</p>
+                <p class="text-[0.65rem] sm:text-xs font-mono tracking-widest text-cyan-300/80">SIX DAYS &middot; {{ mode === 'map' ? 'SURVIVAL' : 'EARTH HISTORY' }}</p>
                 <p class="text-base sm:text-2xl font-semibold text-white leading-tight" aria-live="polite">{{ hud.ago }}</p>
                 <p class="text-xs sm:text-sm text-cyan-100/90">{{ epoch.name }}<span v-if="showDays && hud.day >= 0" class="text-slate-300"> &middot; Day {{ hud.day + 1 }}</span></p>
             </div>
@@ -32,11 +32,42 @@
                 <svg class="w-9 fill-blue-400" viewBox="0 0 24 24"><title>Home</title><path d="M10 20v-6h4v6h5v-8h3L12 3L2 12h3v8h5z"></path></svg>
             </router-link>
 
-            <p v-if="!isTouch" class="absolute top-12 right-3 z-10 text-[0.7rem] text-blue-300/70 font-mono pointer-events-none text-right leading-relaxed">
+            <p v-if="!isTouch && mode === 'explore'" class="absolute top-12 right-3 z-10 text-[0.7rem] text-blue-300/70 font-mono pointer-events-none text-right leading-relaxed">
                 &larr;&rarr; time (Shift: fine) &middot; Home/End<br />Space play &middot; D six days &middot; 1&ndash;6 a day<br />R rotation &middot; M sound &middot; drag/scroll the globe
             </p>
 
             <button class="ctl absolute z-20 bottom-2 right-2 sm:right-3" :class="rotate ? 'on' : ''" :aria-pressed="rotate" title="Auto-rotation (R)" @click.stop="toggleRotate">Rotate</button>
+            <button class="ctl absolute z-20 bottom-2 left-2 sm:left-3" :aria-pressed="mode === 'explore'" :title="mode === 'map' ? 'Explore Earth history freely (E)' : 'Back to the levels (E)'" @click.stop="toggleMode">{{ mode === 'map' ? 'Explore' : 'Levels' }}</button>
+
+            <p v-if="flying" class="absolute left-1/2 -translate-x-1/2 bottom-12 z-10 pointer-events-none rounded bg-slate-950/70 px-3 py-1 text-sm text-cyan-100">Travelling to Day {{ flying.day }}&hellip;</p>
+
+            <!-- a level's intro card: the day's row from the preprint's table -->
+            <section v-if="intro" role="dialog" :aria-label="`Day ${intro.day}: ${intro.title}`" class="absolute z-30 left-2 right-2 bottom-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:w-[30rem] max-h-[calc(100%-1rem)] overflow-y-auto rounded border bg-slate-950/95 p-3 sm:p-4 text-[0.78rem] sm:text-sm leading-snug shadow-xl" :style="{ borderColor: intro.data.color }">
+                <button class="absolute top-1.5 right-2 text-slate-300 hover:text-white text-lg leading-none px-1" aria-label="Close" @click.stop="intro = null">&times;</button>
+                <p class="text-[0.65rem] font-mono tracking-widest" :style="{ color: intro.data.color }">DAY {{ intro.day }} &middot; GENESIS {{ intro.data.ref }}</p>
+                <h2 class="font-semibold text-white text-lg pr-6">{{ intro.title }}<span v-if="!intro.playable" class="ml-2 align-middle rounded border border-slate-500 px-1.5 py-0.5 text-[0.65rem] font-normal text-slate-300">coming soon</span></h2>
+                <dl class="mt-1.5 grid grid-cols-[auto,1fr] gap-x-2 gap-y-1">
+                    <dt class="lbl">Text</dt><dd>{{ intro.data.text }}</dd>
+                    <dt class="lbl">Relevant</dt><dd>{{ intro.data.relevant }}</dd>
+                    <dt class="lbl">Range</dt><dd>{{ intro.data.opening }}</dd>
+                    <dt class="lbl">Closing crisis</dt><dd>{{ intro.data.crisis }}</dd>
+                </dl>
+                <p v-if="intro.playable" class="mt-2 text-cyan-100">
+                    <strong class="text-emerald-300">{{ intro.flourishLabel }}</strong> while conditions are good, then survive <strong class="text-red-300">{{ intro.crisisLabel }}</strong>.
+                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: move. Button: act.' : 'WASD / arrows or hold the mouse: move. Space: act. Esc: pause.' }}</span>
+                </p>
+                <p v-else class="mt-2 text-slate-300">This day's level is coming in a later update. Days 1 and 5 are playable now.</p>
+                <p class="mt-1.5 text-amber-200/90">A game inspired by the six days; scenes are stylized.</p>
+                <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <a :href="preprint.url" target="_blank" rel="noopener" class="rounded border border-cyan-300/60 px-2 py-0.5 text-cyan-200 hover:bg-cyan-900/50">Read the preprint &#8599;</a>
+                    <span class="text-slate-500 text-[0.68rem] sm:text-xs">{{ preprint.credit }}</span>
+                </p>
+                <div class="mt-3 flex items-center gap-2">
+                    <button v-if="intro.playable" class="ctl on big" @click.stop="begin(intro)">Begin</button>
+                    <button class="ctl big" @click.stop="intro = null">Map</button>
+                    <span v-if="progress[intro.id]" class="ml-auto text-amber-300 text-lg" :aria-label="`Best: ${progress[intro.id].stars} stars`"><span v-for="i in 3" :key="i" :class="i <= progress[intro.id].stars ? '' : 'text-slate-600'">&#9733;</span></span>
+                </div>
+            </section>
 
             <!-- a day's row from the preprint's table -->
             <section v-if="openDay" role="dialog" :aria-label="`Day ${openDay.n}`" class="absolute z-30 left-2 right-2 bottom-2 sm:left-auto sm:right-3 sm:bottom-3 sm:w-[27rem] max-h-[calc(100%-1rem)] overflow-y-auto rounded border bg-slate-950/95 p-3 text-[0.78rem] sm:text-sm leading-snug shadow-xl" :style="{ borderColor: openDay.color }">
@@ -63,7 +94,17 @@
                 <strong class="text-cyan-200">{{ epoch.name }}</strong> <span class="text-slate-400">({{ short(epoch.from) }}&ndash;{{ short(epoch.to) }})</span>: {{ epoch.text }}
             </p>
 
-            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <!-- the levels: one per day -->
+            <div v-if="mode === 'map'" class="mt-1.5 grid grid-cols-6 gap-1 sm:gap-1.5" role="list" aria-label="Levels">
+                <button v-for="lv in levels" :key="lv.id" role="listitem" class="tile" :class="[lv.playable ? '' : 'locked', intro && intro.id === lv.id ? 'sel' : '']" :style="{ '--c': lv.data.color }"
+                    :aria-label="`Day ${lv.day}: ${lv.title}${lv.playable ? '' : ', coming soon'}`" @click.stop="chooseLevel(lv)">
+                    <span class="font-semibold">Day {{ lv.day }}</span>
+                    <span class="hidden sm:block w-full truncate text-[0.68rem] opacity-90">{{ lv.title }}</span>
+                    <span v-if="lv.playable" class="text-[0.7rem] leading-none tracking-tight"><span v-for="i in 3" :key="i" :class="progress[lv.id] && i <= progress[lv.id].stars ? 'text-amber-300' : 'text-slate-600'">&#9733;</span></span>
+                    <span v-else class="text-[0.6rem] leading-none text-slate-400">soon</span>
+                </button>
+            </div>
+            <div v-else class="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <button class="ctl w-[4.6rem]" :class="hud.playing ? 'on' : ''" :aria-pressed="hud.playing" title="Play through time (Space)" @click.stop="call('togglePlay')">{{ hud.playing ? 'Pause' : (hud.u >= 1 ? 'Replay' : 'Play') }}</button>
                 <button class="ctl" :class="showDays ? 'on' : ''" :aria-pressed="showDays" title="Show the six days (D)" @click.stop="toggleDays">Six days</button>
                 <template v-if="showDays">
@@ -75,12 +116,12 @@
             <div class="mt-2 grid grid-cols-[3rem,1fr] sm:grid-cols-[3.4rem,1fr] gap-x-1">
                 <!-- gutter: day 1 begins off the left end, 13.8 Ga -->
                 <div class="relative h-6">
-                    <button v-if="showDays" class="absolute inset-y-0 right-0 left-0 rounded-l flex items-center justify-start pl-0.5 text-[0.5rem] sm:text-[0.62rem] font-mono text-slate-900 opacity-80 hover:opacity-100" :style="{ background: `linear-gradient(90deg, transparent, ${days[0].color})` }" aria-label="Day 1, from 13.8 billion years ago" @click.stop="selectDay(0)">&#9666;13.8&nbsp;Ga</button>
+                    <button v-if="showDays" class="absolute inset-y-0 right-0 left-0 rounded-l flex items-center justify-start pl-0.5 text-[0.5rem] sm:text-[0.62rem] font-mono text-slate-900 opacity-80 hover:opacity-100" :style="{ background: `linear-gradient(90deg, transparent, ${days[0].color})` }" aria-label="Day 1, from 13.8 billion years ago" @click.stop="bandClick(0)">&#9666;13.8&nbsp;Ga</button>
                 </div>
                 <div class="relative h-6">
                     <template v-if="showDays">
                         <button v-for="(sp, i) in spans" :key="sp.n" class="band absolute inset-y-0" :class="hud.day === i ? 'cur' : ''"
-                            :style="{ left: pct(sp.u0), width: pct(sp.u1 - sp.u0), '--c': days[i].color }" :aria-label="`Day ${sp.n}`" @click.stop="selectDay(i)">
+                            :style="{ left: pct(sp.u0), width: pct(sp.u1 - sp.u0), '--c': days[i].color }" :aria-label="`Day ${sp.n}`" @click.stop="bandClick(i)">
                             <span class="open absolute inset-y-0 left-0" :style="{ width: sp.u1 > sp.u0 ? ((sp.uOpen - sp.u0) / (sp.u1 - sp.u0) * 100) + '%' : 0 }"></span>
                             <span class="relative whitespace-nowrap text-[0.62rem] sm:text-xs font-semibold text-slate-900">{{ sp.u1 - sp.u0 > 0.05 ? 'Day ' + sp.n : sp.n }}</span>
                         </button>
@@ -109,19 +150,33 @@
                 Continents, ice and colours are approximate. Extinctions in red.<template v-if="showDays"> Six days: {{ preprint.credit }}</template>
             </p>
         </div>
+
+        <!-- a level being played -->
+        <level-play v-if="playing" :key="playKey" :level="playing" :sound="sound" :muted="muted"
+            @exit="exitLevel" @retry="playKey++" @next="nextLevel" @toggle-mute="toggleMute" />
     </div>
 </template>
 
 <script>
 import { createGame } from './sixDays/game.js';
+import { createSound } from './sixDays/sound.js';
+import LevelPlay from './sixDays/LevelPlay.vue';
+import LEVELS, { levelById, loadProgress } from './sixDays/survival/levels.js';
 import { EPOCHS, EXTINCTIONS, DAYS, PREPRINT, TICKS, daySpans, uOf, formatShort } from './sixDays/timeline.js';
 
 const MINOR_TICKS = new Set([4e9, 2e9, 500e6, 200e6, 50e6, 20e6]);
 
 export default {
     name: "SixDays",
+    components: { LevelPlay },
     data() {
         return {
+            mode: 'map', // 'map': the levels; 'explore': the free timeline
+            intro: null, // the level whose card is open
+            flying: null, // the level the globe is travelling to
+            playing: null, // the level being played
+            playKey: 0,
+            progress: {},
             isTouch: false,
             muted: false,
             showDays: true,
@@ -137,27 +192,40 @@ export default {
         this.days = DAYS;
         this.preprint = PREPRINT;
         this.spans = daySpans();
+        this.levels = LEVELS;
         this.ticks = TICKS.map((T) => ({ T, u: uOf(T), label: formatShort(T), minor: MINOR_TICKS.has(T) }));
     },
     computed: {
         epoch() { return EPOCHS[this.hud.epoch]; },
         extinction() { return EXTINCTIONS[Math.max(0, this.hud.cue)]; },
-        openDay() { return this.openDayIdx >= 0 && this.showDays ? DAYS[this.openDayIdx] : null; },
+        openDay() { return this.mode === 'explore' && this.openDayIdx >= 0 && this.showDays ? DAYS[this.openDayIdx] : null; },
     },
     mounted() {
         this.isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
         // kept off the reactive data on purpose
-        this.game = createGame(this.$refs.stage, (hud) => { this.hud = hud; });
-        this.muted = this.game.muted;
+        this.progress = loadProgress();
+        // one sound for the globe and the levels, owned by the page
+        this.sound = createSound();
+        this.game = createGame(this.$refs.stage, (hud) => { this.hud = hud; }, { sound: this.sound });
+        this.muted = this.sound.muted;
         window.addEventListener('keydown', this.onKeyDown);
         document.addEventListener('visibilitychange', this.onVisibility);
     },
     beforeUnmount() {
         window.removeEventListener('keydown', this.onKeyDown);
         document.removeEventListener('visibilitychange', this.onVisibility);
+        this.playing = null;
         if (this.game) {
             this.game.dispose();
             this.game = null;
+        }
+    },
+    unmounted() {
+        // after the level view (a child) has released its resources
+        if (this.sound) {
+            const ctx = this.sound.dispose();
+            if (import.meta.env.DEV) window.__sixDaysLastAudio = ctx;
+            this.sound = null;
         }
     },
     methods: {
@@ -169,12 +237,54 @@ export default {
         unlockAudio(e) {
             if (e && e.type === 'pointerdown' && e.pointerType !== 'mouse') return;
             if (e && e.type === 'pointerup' && e.pointerType === 'mouse') return;
-            if (this.game) this.game.unlockAudio();
+            if (this.sound) this.sound.unlock();
         },
         toggleMute() {
-            if (!this.game) return;
-            this.game.setMuted(!this.game.muted);
-            this.muted = this.game.muted;
+            if (!this.sound) return;
+            this.sound.setMuted(!this.sound.muted);
+            this.muted = this.sound.muted;
+        },
+        toggleMode() {
+            this.mode = this.mode === 'map' ? 'explore' : 'map';
+            this.intro = null;
+            this.openDayIdx = -1;
+            if (this.game) this.game.stopPlay();
+            if (this.mode === 'map') this.showDays = true;
+        },
+        bandClick(i) {
+            if (this.mode === 'map') this.chooseLevel(LEVELS[i]);
+            else this.selectDay(i);
+        },
+        // map: the globe travels to the day's Earth, then its card opens
+        chooseLevel(lv) {
+            if (!lv || !this.game || this.playing) return;
+            this.intro = null;
+            this.flying = lv;
+            this.game.flyTo(uOf(lv.globeT), 1.4, () => {
+                if (this.flying !== lv) return;
+                this.flying = null;
+                this.intro = lv;
+            });
+        },
+        begin(lv) {
+            if (!lv.playable) return;
+            this.intro = null;
+            this.playing = lv;
+            this.playKey++;
+            if (this.game) this.game.pause(); // the level has its own canvas
+        },
+        exitLevel() {
+            const lv = this.playing;
+            this.playing = null;
+            this.progress = loadProgress();
+            if (this.game) this.game.resume();
+            if (lv) this.$nextTick(() => { this.intro = lv; });
+        },
+        nextLevel(id) {
+            this.playing = null;
+            this.progress = loadProgress();
+            if (this.game) this.game.resume();
+            this.$nextTick(() => this.chooseLevel(levelById(id)));
         },
         call(name) { if (this.game) this.game[name](); },
         toggleDays() { this.showDays = !this.showDays; },
@@ -211,7 +321,10 @@ export default {
             const g = this.game;
             if (!g || e.ctrlKey || e.metaKey || e.altKey) return;
             g.unlockAudio();
-            if (/^Digit[1-6]$/.test(e.code)) { if (!e.repeat) this.selectDay(+e.code.slice(5) - 1); return; }
+            if (this.playing) return; // the level handles its keys
+            if (/^Digit[1-6]$/.test(e.code)) { if (!e.repeat) this.bandClick(+e.code.slice(5) - 1); return; }
+            if (e.code === 'KeyE') { if (!e.repeat) this.toggleMode(); return; }
+            if (this.mode === 'map' && e.code === 'Enter' && this.intro && this.intro.playable) { e.preventDefault(); this.begin(this.intro); return; }
             const step = e.shiftKey ? 0.002 : 0.01;
             switch (e.code) {
                 case 'ArrowRight': case 'ArrowUp': e.preventDefault(); g.nudge(step); break;
@@ -222,12 +335,12 @@ export default {
                 case 'KeyD': if (!e.repeat) this.toggleDays(); break;
                 case 'KeyR': if (!e.repeat) this.toggleRotate(); break;
                 case 'KeyM': if (!e.repeat) this.toggleMute(); break;
-                case 'Escape': this.openDayIdx = -1; break;
+                case 'Escape': this.openDayIdx = -1; this.intro = null; break;
                 default: break;
             }
         },
         onVisibility() {
-            if (!this.game) return;
+            if (!this.game || this.playing) return;
             if (document.hidden) this.game.pause(); else this.game.resume();
         },
     },
@@ -246,6 +359,7 @@ export default {
 }
 .ctl:hover { background: rgba(59, 130, 246, 0.55); }
 .ctl.on { background: rgba(8, 145, 178, 0.6); border-color: rgba(103, 232, 249, 0.7); color: #fff; }
+.ctl.big { font-size: 1rem; padding: 0.4rem 1.2rem; }
 .chip {
     width: 1.75rem;
     height: 1.75rem;
@@ -275,6 +389,22 @@ export default {
     opacity: 0.45;
 }
 .track { touch-action: none; outline: none; }
+.tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1rem;
+    min-width: 0;
+    padding: 0.25rem 0.2rem;
+    border-radius: 0.3rem;
+    border: 1px solid var(--c);
+    color: var(--c);
+    background: rgba(15, 23, 42, 0.85);
+    font-size: 0.75rem;
+}
+.tile:hover, .tile.sel { background: rgba(51, 65, 85, 0.9); }
+.tile.locked { border-style: dashed; opacity: 0.6; }
 .track:focus-visible { box-shadow: 0 0 0 2px rgba(103, 232, 249, 0.6); border-radius: 0.2rem; }
 .ext {
     width: 0;

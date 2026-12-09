@@ -7,14 +7,18 @@ import { BLOB_RADII } from './timeline.js';
 export function createAssets() {
     const geometries = [];
     const materials = [];
+    const textures = [];
     return {
         track: (x) => (geometries.push(x), x),
         trackMaterial: (x) => (materials.push(x), x),
+        trackTexture: (x) => (textures.push(x), x),
         dispose() {
             geometries.forEach((x) => x.dispose());
             materials.forEach((x) => x.dispose());
+            textures.forEach((x) => x.dispose());
             geometries.length = 0;
             materials.length = 0;
+            textures.length = 0;
         },
     };
 }
