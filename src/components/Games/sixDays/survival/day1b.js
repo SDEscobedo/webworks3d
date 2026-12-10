@@ -10,7 +10,7 @@ import { createRng, clamp01 } from './core.js';
 import { createWorld, placeSites } from './flight/world.js';
 import { createMissionBase, missionScore, meanStars, dodge } from './flight/mission.js';
 import { flyTo, viewOf, fwdX, fwdZ } from './flight/craft.js';
-import { photoBot, avoidTerrain, guidedStart } from './day1a.js';
+import { photoBot, avoidTerrain, guidedStart, slotsOf } from './day1a.js';
 
 const HYP = 'Scene for the preprint\'s hypothesis; stylized.';
 export const COLONIES_1B = [
@@ -108,6 +108,20 @@ export function createDay1BSim(seed = 1) {
     for (const st of sim.sites) st.hint = sim.hintFor(st).replace('on the shelf of ', 'on the shore of ');
     guidedStart(sim, sim.world, sim.sites.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0], 70, 16);
     sim.sun = sun;
+    // the HUD's mission counter: the current objective spelled out
+    sim.objective = () => {
+        const reacts = sim.entries.filter((e) => e.tag === 'reacting to light');
+        const fates = sim.entries.filter((e) => e.tag === 'survivor' || e.tag === 'lost');
+        const base = { total: sim.entries.length, of: sim.species };
+        if (sim.phase === 'light') return { ...base, state: 'collect', title: 'Photograph colonies reacting to the light', have: Math.min(reacts.length, DAY1B.react), need: DAY1B.react, slots: slotsOf(reacts.slice(0, DAY1B.react)) };
+        if (sim.phase === 'crisis') {
+            const both = fates.some((e) => e.tag === 'survivor') && fates.some((e) => e.tag === 'lost');
+            return { ...base, state: 'collect', title: both || fates.length < DAY1B.fates ? 'Record the colonies\' fates: survivors and lost' : 'Record the colonies\' fates: need a survivor and a lost one', have: Math.min(fates.length, DAY1B.fates), need: DAY1B.fates, slots: slotsOf(fates.slice(0, DAY1B.fates)) };
+        }
+        const c = sim.craft, g = sim.gap;
+        const sunShot = sim.entry('sun');
+        return { ...base, state: 'sun', title: c.y > DAY1B.sunAbove ? 'Above the clouds: frame the Sun and shoot' : 'Climb through the break in the clouds to the Sun', have: sunShot ? 1 : 0, need: 1, slots: sunShot ? slotsOf([sunShot]) : [], dist: g ? Math.round(Math.hypot(g.x - c.x, g.z - c.z)) : 0 };
+    };
     sim.lightNeeded = false;
     sim.heat = 0;
     sim.sunlight = 0.35; // 0..1, how much direct light reaches the surface

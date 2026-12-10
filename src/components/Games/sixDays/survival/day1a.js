@@ -98,6 +98,15 @@ export function createDay1ASim(seed = 1) {
     guidedStart(sim, world, sim.sites.find((q) => q.kind === 'chimney') || sim.sites[0]);
     sim.portal = null;
     sim.species = SPECIES_1A.length;
+    // the HUD's mission counter
+    sim.objective = () => {
+        const n = sim.entries.length;
+        if (sim.phase === 'portal' || sim.phase === 'outcome' && sim.portal) {
+            const c = sim.craft, p = sim.portal;
+            return { state: 'portal', title: 'Portal open: follow the portal marker', dist: p ? Math.round(Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z)) : 0, have: Math.min(n, DAY1A.need), need: DAY1A.need, slots: slotsOf(sim.entries.slice(0, DAY1A.need)), total: n, of: SPECIES_1A.length };
+        }
+        return { state: 'collect', title: 'Photos for the portal', have: Math.min(n, DAY1A.need), need: DAY1A.need, slots: slotsOf(sim.entries.slice(0, DAY1A.need)), total: n, of: SPECIES_1A.length };
+    };
     sim.need = DAY1A.need;
 
     function openPortal(s) {
@@ -128,6 +137,9 @@ export function createDay1ASim(seed = 1) {
     };
     return sim;
 }
+
+// counter slots for the HUD
+export const slotsOf = (entries) => entries.map((e) => ({ id: e.id, title: e.title, color: e.color, stars: e.stars, tag: e.tag }));
 
 // put the craft over open water some way off a site, facing it, and start
 // the guided steps there

@@ -344,5 +344,38 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     ok('guide: the steps complete in a normal run', r.counts.tutorial >= 4, String(r.counts.tutorial));
 }
 
+// the mission counter, improved vs duplicate photos, and why a shot failed
+{
+    const sim = D1A.createDay1ASim(11);
+    let o = sim.objective();
+    ok('counter: 1-A starts at 0 / 6 photos for the portal, 0 / 8 in the journal', o.state === 'collect' && o.have === 0 && o.need === D1A.DAY1A.need && o.total === 0 && o.of === 8 && o.slots.length === 0);
+    const ev = [];
+    const s0 = sim.sites[0];
+    sim.record({ id: s0.id, title: s0.title, color: s0.color, level: 'day1a' }, { q: 0.5, stars: 2 });
+    sim.record({ id: s0.id, title: s0.title, color: s0.color, level: 'day1a' }, { q: 0.4, stars: 1 });
+    sim.record({ id: s0.id, title: s0.title, color: s0.color, level: 'day1a' }, { q: 0.8, stars: 3 });
+    for (const e of sim.drainEvents()) if (e.type === 'entry') ev.push(e);
+    ok('photos: first is a new species', ev[0].isNew && ev[0].better && ev[0].had === 0);
+    ok('photos: a worse photo of a recorded species is a duplicate (keeps its stars)', !ev[1].isNew && !ev[1].better && ev[1].had === 2 && ev[1].best === 2);
+    ok('photos: a sharper photo improves the entry', !ev[2].isNew && ev[2].better && ev[2].had === 2 && sim.entry(s0.id).stars === 3);
+    o = sim.objective();
+    ok('counter: one slot filled with the species colour and stars', o.have === 1 && o.slots[0].color === s0.color && o.slots[0].stars === 3 && o.total === 1);
+    // a normal run: the counter reaches the need, then shows the portal
+    const r = run(L.levelById('day1a'), 11, D1A.day1ABot);
+    ok('counter: 1-A ends in the portal state', r.sim.objective().state === 'portal' && r.sim.objective().have === D1A.DAY1A.need);
+    const b = D1B.createDay1BSim(11);
+    ok('counter: 1-B spells out the current objective', /reacting to the light/.test(b.objective().title) && b.objective().need === 5);
+    const rb = run(L.levelById('day1b'), 11, D1B.day1BBot);
+    ok('counter: 1-B ends on the Sun objective, done', rb.sim.objective().state === 'sun' && rb.sim.objective().have === 1);
+    // why a shot failed
+    const c = sim.craft;
+    ok('why: nothing in frame', mission.shotWhy(null, { stars: 0 }, c) === 'empty');
+    c.focus = 0.5;
+    ok('why: out of focus', mission.shotWhy(s0, { stars: 1, parts: {} }, c) === 'focus');
+    c.focus = 1; c.x = s0.x + 60; c.z = s0.z; c.y = s0.y + 30; c.yaw = Math.atan2(s0.x - c.x, -(s0.z - c.z)); c.aimPitch = craft.viewOf(c, s0).pitch;
+    const far = craft.evaluateShot(c, s0, 1);
+    ok('why: too far', mission.shotWhy(s0, far, c) === 'dist-far');
+}
+
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

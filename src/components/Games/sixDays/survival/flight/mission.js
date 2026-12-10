@@ -96,11 +96,11 @@ export function createMissionBase(seed, world, opts) {
         // record a photo in this run's journal; keeps the best
         record(data, shot) {
             let e = sim.entry(data.id);
-            const isNew = !e;
+            const isNew = !e, had = e ? e.stars : 0;
             if (!e) { e = { ...data, stars: 0, q: 0, time: sim.t }; sim.entries.push(e); }
             const better = shot.q > e.q;
             if (better) { e.q = shot.q; e.stars = Math.max(e.stars, shot.stars); }
-            sim.emit('entry', { id: e.id, isNew, better, stars: shot.stars, q: shot.q, title: e.title });
+            sim.emit('entry', { id: e.id, isNew, better, had, stars: shot.stars, best: e.stars, q: shot.q, title: e.title, color: e.color, tag: e.tag });
             return e;
         },
         finish(success, why) {
@@ -297,7 +297,7 @@ export function createMissionBase(seed, world, opts) {
             if (type === 'shoot') {
                 const shot = evaluateShot(c, target, target ? sim.lightFor(target) : 0);
                 sim.lastShot = { t: sim.t, id: target ? target.id : null, ...shot };
-                sim.emit('shutter', { stars: shot.stars, q: shot.q, id: target ? target.id : null });
+                sim.emit('shutter', { stars: shot.stars, q: shot.q, id: target ? target.id : null, why: shotWhy(target, shot, c) });
                 if (target && shot.stars > 0) opts.onShot(sim, target, shot);
             } else sim.emit(type);
         }
@@ -308,6 +308,22 @@ export function createMissionBase(seed, world, opts) {
         return sim.phase !== 'outcome';
     };
     return sim;
+}
+
+// why a photo is not better: the factor that costs it most
+//   'empty' (no life in frame), 'focus', 'dist-near', 'dist-far', 'centre',
+//   'angle', 'steady', 'light', or '' for a top shot
+export function shotWhy(target, shot, c) {
+    if (!target) return 'empty';
+    if (c.focus < 1) return 'focus';
+    const p = shot.parts || {};
+    if (p.inFrame === 0) return 'centre';
+    const v = viewOf(c, target);
+    const list = [['dist', p.dist], ['centre', p.centre], ['angle', p.angle], ['steady', (p.steady - 0.35) / 0.65], ['light', (p.light - 0.7) / 0.3]];
+    let w = '', lo = 0.92;
+    for (const [k, x] of list) if (x != null && x < lo) { lo = x; w = k; }
+    if (w === 'dist') w = v.dist < target.near ? 'dist-near' : 'dist-far';
+    return w;
 }
 
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
