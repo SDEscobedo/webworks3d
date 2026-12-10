@@ -31,8 +31,14 @@ export default {
         compact: { type: Boolean, default: false },
     },
     computed: {
+        // saved entries plus this run's photos (the better of each)
+        merged() {
+            const m = new Map(this.entries.map((e) => [e.id, e]));
+            for (const r of this.run) if (r && r.stars > 0 && (!m.has(r.id) || r.q > m.get(r.id).q)) m.set(r.id, r);
+            return [...m.values()];
+        },
         groups() {
-            const g = (level, label, of) => ({ level, label, of, items: this.entries.filter((e) => e.level === level).sort((a, b) => (a.time || 0) - (b.time || 0)) });
+            const g = (level, label, of) => ({ level, label, of, items: this.merged.filter((e) => e.level === level).sort((a, b) => (a.time || 0) - (b.time || 0)) });
             return [g('day1a', '1-A Dark Waters', 8), g('day1b', '1-B The Clearing', 13)];
         },
     },

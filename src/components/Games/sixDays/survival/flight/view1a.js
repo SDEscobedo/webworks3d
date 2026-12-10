@@ -14,7 +14,7 @@ export function darkLook() {
         fogColor: lin(0x3a271c), fogDensity: 0.0062, underFog: lin(0x041512),
         deep: lin(0x05090c), shallow: lin(0x10282a), foam: lin(0x8c9196), amb: 0.5, waveAmp: 0.9, under: lin(0x062520),
         waterFog: lin(0x031110), lifeAmb: 0.18, lifeSun: 0.15, ventGlow: 0.55,
-        hemiSky: lin(0x5a5478), hemiGround: lin(0x2a1a10), hemiK: 0.7, keyCol: lin(0xffa070), keyK: 0.5,
+        hemiSky: lin(0x5a5478), hemiGround: lin(0x2a1a10), hemiK: 0.7, keyCol: lin(0xffc09a), keyK: 0.5,
         shadow: 0.35, ash: true, lava: 1, exposure: 1.35,
         env: { top: 0x101018, horizon: 0x4a2c1c, bottom: 0x060505, spots: [{ dir: [0.55, 0.12, -0.83], color: 0xff7a3a, size: 0.25, power: 3 }, { dir: [-0.6, 0.5, 0.4], color: 0x8890c0, size: 0.35, power: 1.2 }] },
     };

@@ -138,8 +138,10 @@ export function createParticles(a, tex, { max = 800, kind = 'alpha', fog = true 
             uniform float uScale;
             #include <fog_pars_vertex>
             void main() {
-                vCol = color; vA = alpha;
+                vCol = color;
                 vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                // fade sprites that reach the camera: huge points look like flat cards
+                vA = alpha * smoothstep(0.7 * size, 2.2 * size, -mvPosition.z);
                 gl_PointSize = size * uScale / max(0.5, -mvPosition.z);
                 gl_Position = projectionMatrix * mvPosition;
                 #include <fog_vertex>

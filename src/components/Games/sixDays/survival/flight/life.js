@@ -331,10 +331,10 @@ function poolWater(a, site, shared, kind) {
                 float em;
                 if (uKind < 0.5) {
                     // a blue throat ringed by colour bands
-                    col = mix(vec3(0.03, 0.25, 0.75), vec3(0.2, 0.75, 0.85), smoothstep(0.0, 0.45, t));
+                    col = mix(vec3(0.02, 0.12, 0.42), vec3(0.1, 0.5, 0.62), smoothstep(0.0, 0.5, t));
                     col = mix(col, uC1, smoothstep(0.5, 0.72, t));
                     col = mix(col, uC2 * 0.0 + vec3(0.75, 0.32, 0.08), smoothstep(0.82, 0.98, t));
-                    em = 0.6;
+                    em = 0.42;
                 } else {
                     // teal biofilm swirling on the surface
                     float sw = fbm(vec2(atan(vP.y, vP.x) * 2.0, d * 3.0) + uTime * 0.05 + uSeed);

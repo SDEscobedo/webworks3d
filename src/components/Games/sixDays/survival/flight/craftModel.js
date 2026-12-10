@@ -115,11 +115,11 @@ export function createCraftModel(a, { envMap = null } = {}) {
     const tex = hullTextures(a);
     const wingTex = wingTexture(a);
     const hullMat = a.trackMaterial(new THREE.MeshPhysicalMaterial({
-        color: 0xffffff, map: tex.map, bumpMap: tex.bump, bumpScale: 0.012,
+        color: lin(0xd4dce6), map: tex.map, bumpMap: tex.bump, bumpScale: 0.012,
         metalness: 0.25, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, envMap, envMapIntensity: 1.2,
     }));
     const wingMat = a.trackMaterial(new THREE.MeshPhysicalMaterial({
-        color: 0xffffff, map: wingTex, metalness: 0.3, roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.12, envMap, envMapIntensity: 1.1,
+        color: lin(0xd4dce6), map: wingTex, metalness: 0.3, roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.12, envMap, envMapIntensity: 1.1,
     }));
     const darkMat = a.trackMaterial(new THREE.MeshPhysicalMaterial({
         color: lin(0x2b3038), metalness: 0.85, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2, envMap, envMapIntensity: 1.3,

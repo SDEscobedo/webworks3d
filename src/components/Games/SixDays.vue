@@ -232,6 +232,7 @@ export default {
         this.progress = loadProgress();
         // one sound for the globe and the levels, owned by the page
         this.sound = createSound();
+        if (import.meta.env.DEV) window.__sixDaysSound = this.sound;
         this.game = createGame(this.$refs.stage, (hud) => { this.hud = hud; }, { sound: this.sound });
         this.muted = this.sound.muted;
         window.addEventListener('keydown', this.onKeyDown);
