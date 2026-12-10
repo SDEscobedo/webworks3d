@@ -128,7 +128,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             p.s = 0.5 + Math.random() * 1.6;
         }
         // fireball, smoke pall and burning debris trails
-        fx.event({ type: 'impact', x: e.x, y: Math.max(0, e.y - 1), z: e.z, r: 16, near: 1 }, sim);
+        fx.event({ type: 'impact', x: e.x, y: Math.max(0, e.y - 1), z: e.z, r: 16, near: 1, ringK: 0.22, flashK: 0.45 }, sim);
         for (let i = 0; i < Math.round(90 * Q); i++) {
             const an = Math.random() * 6.283, r = Math.random() * 3;
             smoke.emit({ x: e.x + Math.cos(an) * r, y: e.y, z: e.z + Math.sin(an) * r, vx: Math.cos(an) * 4, vz: Math.sin(an) * 4, vy: 3 + Math.random() * 8, life: 4 + Math.random() * 4, size: 4 + Math.random() * 5, grow: 2.4, color: e.water ? 0xdfe6ea : 0x1d1a19, alpha: e.water ? 0.6 : 0.75, drag: 0.5, lift: 0.4 });

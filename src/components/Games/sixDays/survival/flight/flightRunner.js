@@ -26,12 +26,12 @@ export const MOUSE_BAND = { x: 0.1, y: 0.2 };
 const BUTTONS = { Space: 'camera', ShiftLeft: 'boost', ShiftRight: 'boost', KeyX: 'boost', KeyC: 'sonar', KeyL: 'light' };
 const SOUND_FOR = {
     shutter: 'shutter', sonar: 'sonar', echo: 'echo', impact: 'impact', boost: 'dash', splash: 'splash', denied: 'denied',
-    disturb: 'disturb', scrape: 'hit', lightning: 'thunder', portal: 'portal', entry: 'entry', frame: 'focus', light: 'click',
+    disturb: 'disturb', scrape: 'hit', lightning: 'thunder', portal: 'portal', frame: 'focus', light: 'click',
     overheat: 'warn', gust: 'updraft', plume: 'burn', win: 'win', lose: 'lose', sunPhoto: 'shelter',
     destroyed: 'explode', respawn: 'portal', high: 'warn', tutorial: 'click',
 };
 
-export function createFlightRunner(container, level, { sound, seed = (Date.now() % 100000) + 1, onHud = () => {}, onOutcome = () => {} } = {}) {
+export function createFlightRunner(container, level, { sound, seed = (Date.now() % 100000) + 1, onHud = () => {}, onOutcome = () => {}, onPhoto = () => {} } = {}) {
     const touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
     const quality = { level: touch ? 1 : 2, particles: touch ? 0.6 : 1 };
     const renderer = new THREE.WebGLRenderer({ antialias: !touch, powerPreference: 'high-performance' });
@@ -163,6 +163,8 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
         return { k: Math.max(0, Math.min(1, 1 - d / 160)), warmer: trend > 0.6, colder: trend < -0.6 };
     }
     let slowT = 0; // slow motion after the craft is destroyed
+    let captureReq = null, lastWhy = '';
+    const snap = document.createElement('canvas');
     function pushHud(force) {
         if (!force && hudTimer > 0) return;
         hudTimer = HUD_INTERVAL;
@@ -183,6 +185,7 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
             dead: sim.dead ? { t: sim.dead.t, last: sim.dead.last, left: sim.crafts, water: sim.dead.water } : null,
             grace: c.safeT > 0 && !sim.dead,
             tutorial: sim.tutorial ? sim.tutorial.id : null,
+            objective: sim.objective ? sim.objective() : null,
             radar: radar(), signal: signal(),
             remaining: sim.need && sim.phase === 'explore' ? sim.need - sim.entries.length : 0,
             gust: sim.gust && !sim.gust.on ? 1 : 0,
@@ -202,6 +205,13 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
             if (e.type === 'hurt') hurtT = 0.4;
             if (e.type === 'destroyed') { slowT = 1.3; if (sound && sound.hit) sound.hit(); }
             if (e.type === 'entry' && e.isNew) entryT = 2.5;
+            // photo outcomes for the HUD: a snapshot for a new or better
+            // entry; a reason for a blank or a duplicate
+            if (e.type === 'shutter') { lastWhy = e.why; if (!e.stars) { onPhoto({ kind: 'fail', why: e.why }); if (sound && sound.denied) sound.denied(); } }
+            if (e.type === 'entry') {
+                if (e.better) { captureReq = { kind: e.isNew ? 'new' : 'better', id: e.id, title: e.title, stars: e.best, had: e.had, color: e.color, tag: e.tag }; if (sound && sound.entry) sound.entry(); }
+                else onPhoto({ kind: 'dup', id: e.id, title: e.title, had: e.had, stars: e.stars, why: lastWhy });
+            }
             if (e.type === 'phase' && sound) sound.stage();
             if (e.type === 'debrisWarn' && sound && Math.hypot(e.x - sim.craft.x, e.z - sim.craft.z) < 45) sound.warn();
             view.event(e, sim);
@@ -255,6 +265,16 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
         last = now;
         update(dt);
         renderer.render(scene, camera);
+        if (captureReq) {
+            // the photo as taken: a small snapshot of this frame
+            const src = renderer.domElement, w = 260, h = Math.round(w * Math.min(1.4, src.height / src.width));
+            snap.width = w; snap.height = h;
+            const sx = src.width, sy = src.height, k = Math.min(sx / w, sy / h);
+            let img = null;
+            try { snap.getContext('2d').drawImage(src, (sx - w * k) / 2, (sy - h * k) / 2, w * k, h * k, 0, 0, w, h); img = snap.toDataURL('image/jpeg', 0.7); } catch (err) { img = null; }
+            onPhoto({ ...captureReq, img });
+            captureReq = null;
+        }
         if (!paused && ms > 0 && ms < 500) {
             ft.n++; ft.sum += ms; ft.worst = Math.max(ft.worst, ms);
             if (ft.samples.length < 2000) ft.samples.push(ms);

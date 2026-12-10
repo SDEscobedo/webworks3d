@@ -148,7 +148,8 @@ export function createSound() {
         disturb() { tone({ type: 'triangle', f0: 260, f1: 180, dur: 0.22, peak: 0.07 }); tone({ type: 'triangle', f0: 250, f1: 170, dur: 0.22, peak: 0.05, delay: 0.24 }); },
         thunder() { noise({ dur: 0.9, peak: 0.12, freq: 300, attack: 0.01 }); noise({ dur: 0.12, peak: 0.08, freq: 2500, type: 'highpass' }); },
         portal() { [440, 660, 880, 1320].forEach((f, i) => tone({ type: 'sine', f0: f, f1: f * 1.5, dur: 0.5, peak: 0.04, delay: i * 0.08 })); },
-        entry() { tone({ type: 'sine', f0: 784, dur: 0.3, peak: 0.045 }); tone({ type: 'sine', f0: 1175, dur: 0.4, peak: 0.035, delay: 0.1 }); },
+        // a photo recorded: a bright rising chime
+        entry() { [784, 988, 1175, 1568].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.32 + i * 0.06, peak: 0.05 - i * 0.006, delay: 0.12 + i * 0.07 })); tone({ type: 'triangle', f0: 392, dur: 0.5, peak: 0.03, delay: 0.12 }); },
         win() { [523, 659, 784, 1047].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.35, peak: 0.05, delay: i * 0.12 })); },
         lose() { [392, 330, 262].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.45, peak: 0.05, delay: i * 0.2 })); },
         get _debug() {

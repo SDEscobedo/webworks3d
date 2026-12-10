@@ -317,8 +317,8 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
                 im.fire.material.uniforms.uT.value = im.t;
                 const R = im.t * 36;
                 im.ring.scale.setScalar(Math.max(1, R));
-                im.ring.material.uniforms.uK.value = Math.max(0, 1 - R / 85);
-                im.big.material.opacity = Math.max(0, 1 - im.t * 2.5);
+                im.ring.material.uniforms.uK.value = Math.max(0, 1 - R / 85) * (im.e.ringK ?? 1);
+                im.big.material.opacity = Math.max(0, 1 - im.t * 2.5) * (im.e.flashK ?? 1);
                 im.big.scale.setScalar(60 + im.t * 80);
                 if (im.t > 2.6) { group.remove(im.fire, im.ring, im.big); impacts.splice(i, 1); }
             }
