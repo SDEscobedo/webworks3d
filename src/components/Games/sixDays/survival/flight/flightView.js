@@ -142,7 +142,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             for (let k = 0; k < 4; k++) fx.event({ type: 'splash', x: e.x + (Math.random() - 0.5) * 4, z: e.z + (Math.random() - 0.5) * 4 }, sim);
             for (let i = 0; i < Math.round(70 * Q); i++) {
                 const an = Math.random() * 6.283, sp = 3 + Math.random() * 9;
-                smoke.emit({ x: e.x, y: 0.4, z: e.z, vx: Math.cos(an) * sp, vz: Math.sin(an) * sp, vy: 10 + Math.random() * 18, life: 1.6 + Math.random() * 1.4, size: 2 + Math.random() * 2, grow: 1.8, color: 0xe8f0f4, alpha: 0.8, drag: 0.6, lift: -14 });
+                smoke.emit({ x: e.x, y: 0.4, z: e.z, vx: Math.cos(an) * sp, vz: Math.sin(an) * sp, vy: 12 + Math.random() * 22, life: 2 + Math.random() * 1.8, size: 4 + Math.random() * 4, grow: 2, color: 0xeef4f7, alpha: 0.9, drag: 0.6, lift: -14 });
             }
             ocean.addRing(e.x, e.z, 1);
         }

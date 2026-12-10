@@ -150,7 +150,10 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
             if (c.pitch < 0.15 && ny > 0.4) c.pitch = 0.15;
         }
         c.scrapeCd -= dt;
-        if (c.safeT <= 0 && vn > CRAFT.crashSpeed) ev.push(['crash', { x: hx, y: c.y, z: hz }]);
+        // head-on: nose into the rising ground at flying speed, not along it
+        const nh = Math.hypot(nx, nz) || 1;
+        const headOn = vn > CRAFT.bump && hs > 8 && -(fx * nx + fz * nz) / nh > 0.6;
+        if (c.safeT <= 0 && (vn > CRAFT.crashSpeed || headOn)) ev.push(['crash', { x: hx, y: c.y, z: hz }]);
         else if (c.safeT <= 0 && vn > CRAFT.bump && c.scrapeCd <= 0) {
             c.scrapeCd = 0.6;
             ev.push(['scrape', { x: hx, y: c.y, z: hz, sev: clamp01((vn - CRAFT.bump) / (CRAFT.crashSpeed - CRAFT.bump)) }]);
@@ -191,7 +194,16 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
 
 // a crash the hull survives: the craft is set back up, safe for a moment
 export function recoverCraft(c, world) {
-    c.y = Math.max(c.y, world.height(c.x, c.z) + 14, 16);
+    // above the highest ground nearby, facing the lowest way out
+    let hi = world.height(c.x, c.z), lo = Infinity, yaw = c.yaw;
+    for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        for (const d of [12, 24, 36]) hi = Math.max(hi, world.height(c.x + Math.sin(a) * d, c.z - Math.cos(a) * d));
+        const h = world.height(c.x + Math.sin(a) * 40, c.z - Math.cos(a) * 40);
+        if (h < lo) { lo = h; yaw = a; }
+    }
+    c.yaw = wrapAngle(yaw);
+    c.y = Math.max(hi + 10, 16);
     c.holdY = c.y;
     c.pitch = 0; c.speed = CRAFT.cruise * 0.5; c.px = c.py = c.pz = 0; c.yawRate = 0; c.vy = 0;
     c.framing = false; c.target = null; c.focus = 0; c.boostT = 0;

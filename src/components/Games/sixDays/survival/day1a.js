@@ -145,7 +145,7 @@ export function guidedStart(sim, world, site, dist = 80, y = 18) {
         if (k > bestK) { bestK = k; best = { x, z }; }
     }
     if (!best) return;
-    c.x = best.x; c.z = best.z; c.y = y;
+    c.x = best.x; c.z = best.z; c.y = y; c.holdY = y;
     c.yaw = Math.atan2(site.x - c.x, -(site.z - c.z));
     sim.startTutorial(site);
 }
