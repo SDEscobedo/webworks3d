@@ -3,6 +3,13 @@
 // public/games/ (see scripts/render-game-cover.mjs) and add an entry here.
 export default [
     {
+        title: 'Ascent',
+        route: '/g/Ascent',
+        cover: '/games/ascent-cover.webp',
+        alt: 'Ascent gameplay: a copper and ivory rocket rises over a coastal launch pad in a bright column of exhaust',
+        tagline: 'Build the stack. Fly it to orbit.',
+    },
+    {
         title: 'Peer Review',
         route: '/g/PeerReview',
         cover: '/games/peer-review-cover.webp',
