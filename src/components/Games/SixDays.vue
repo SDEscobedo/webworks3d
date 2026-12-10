@@ -58,7 +58,7 @@
                         You pilot a time-travel craft to this day's Earth and fill the Field Journal. One rule: <strong class="text-amber-200">observe, don't change history</strong>; disturbing life costs points.
                     </p>
                     <p v-if="!unlocked(intro)" class="mt-1 text-amber-300">Complete 1-A first to open this part.</p>
-                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: steer and speed. Buttons: climb / dive, camera (hold to frame, release to shoot), boost, sonar, lamp.' : 'W/S speed, A/D steer, E/Q climb/dive, hold Space to frame and release to shoot, Shift boost, C sonar, L lamp. Esc: pause.' }}</span>
+                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: up = climb, down = dive, sideways = turn. Buttons: Fast / Slow, camera (hold to frame, release to shoot), boost, sonar, lamp.' : 'Mouse: the craft flies toward the pointer; hold the button to frame, release to shoot. Keys: W/S nose up/down, A/D turn, R/F or wheel throttle, Space camera, Shift boost, C sonar, L lamp, G mouse flight on/off, Esc pause.' }}</span>
                 </template>
                 <p v-else-if="intro.playable" class="mt-2 text-cyan-100">
                     <strong class="text-emerald-300">{{ intro.flourishLabel }}</strong> while conditions are good, then survive <strong class="text-red-300">{{ intro.crisisLabel }}</strong>.

@@ -72,6 +72,25 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
     lava.position.set(big.x, world.height(big.x, big.z) + 6, big.z);
     scene.add(lava);
 
+    // ---------- beacons: vent fields seen from afar ----------
+    // A soft column of glowing steam over each site, through the haze; it
+    // fades out up close (the life itself is the subject there) and once
+    // the site has a good photo.
+    const beaconGeo = a.track(new THREE.CylinderGeometry(4, 9, 120, 24, 1, true).translate(0, 60, 0));
+    const beacons = sim.sites.map((s) => {
+        const m = a.trackMaterial(new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+            uniforms: { uCol: { value: lin(s.color).multiplyScalar(0.22).add(lin(look.beaconTint ?? 0xffb070).multiplyScalar(0.14)) }, uK: { value: 0 }, uTime: shared.uTime },
+            vertexShader: 'varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ vU = uv; vec4 w = modelMatrix * vec4(position,1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
+            fragmentShader: 'uniform vec3 uCol; uniform float uK, uTime; varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ float rim = pow(abs(dot(vN, vV)), 1.5); float up = vU.y; float a = pow(rim, 2.0) * pow(1.0 - up, 2.2) * smoothstep(0.0, 0.05, up); float flick = 0.8 + 0.2 * sin(uTime * 2.0 + up * 14.0 - uTime * 3.0); gl_FragColor = vec4(uCol * a * uK * flick, 1.0); }',
+        }));
+        const mesh = new THREE.Mesh(beaconGeo, m);
+        mesh.position.set(s.x, Math.max(s.y, -0.5), s.z);
+        mesh.renderOrder = 4;
+        scene.add(mesh);
+        return { s, mesh, m };
+    });
+
     // ---------- particles ----------
     const smoke = createParticles(a, puff, { max: Math.round(1600 * quality.particles) + 200, kind: 'alpha' });
     const glow = createParticles(a, dot, { max: 700, kind: 'add' });
@@ -104,9 +123,11 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
         const c = sim.craft;
         const fx_ = fwdX(c.yaw), fz = fwdZ(c.yaw);
         // chase: behind and above, looking ahead of the craft
-        const dist = 10.5 + c.speed * 0.12, h = 3.6 + Math.max(0, -c.vy) * 0.08;
-        wantPos.set(c.x - fx_ * dist, c.y + h, c.z - fz * dist);
-        wantLook.set(c.x + fx_ * 7, c.y + 0.6, c.z + fz * 7);
+        // the chase follows the nose up and down (a little less than the nose)
+        const cpch = c.pitch * 0.75, ch = Math.cos(cpch), sh = Math.sin(cpch);
+        const dist = 10.5 + c.speed * 0.12, h = 3.6;
+        wantPos.set(c.x - fx_ * dist * ch, c.y + h - dist * sh, c.z - fz * dist * ch);
+        wantLook.set(c.x + fx_ * 7 * ch, c.y + 0.6 + 7 * sh, c.z + fz * 7 * ch);
         if (!camInit) { camPos.copy(wantPos); camLook.copy(wantLook); camInit = true; }
         const k = 1 - Math.exp(-4.2 * dt), kl = 1 - Math.exp(-7 * dt);
         camPos.lerp(wantPos, k);
@@ -148,7 +169,17 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             if (e.type === 'impact') shake = Math.min(1, shake + 0.25 + e.near * 0.9);
             if (e.type === 'shock') shake = Math.min(1, shake + 0.3 * e.k);
             if (e.type === 'hurt' && e.why === 'lightning') shake = Math.min(1, shake + 0.5);
-            if (e.type === 'scrape') shake = Math.min(1, shake + 0.35);
+            if (e.type === 'scrape') {
+                shake = Math.min(1, shake + 0.3 + 0.5 * (e.sev || 0));
+                // sparks (or spray) at the contact
+                for (let i = 0; i < 26; i++) glow.emit({ x: e.x, y: e.y - 0.6, z: e.z, vx: (Math.random() - 0.5) * 10, vz: (Math.random() - 0.5) * 10, vy: 2 + Math.random() * 6, life: 0.5 + Math.random() * 0.4, size: 0.5, color: e.water ? 0xd8eef5 : (Math.random() < 0.5 ? 0xffc060 : 0xffffff), alpha: 1, drag: 0.6, lift: -14 });
+                if (e.water) fx.event({ type: 'splash', x: e.x, z: e.z }, sim);
+            }
+            if (e.type === 'crash') {
+                shake = 1;
+                fx.event({ type: 'impact', x: e.x, y: Math.max(0, e.y - 1), z: e.z, r: 6, near: 1 }, sim);
+                if (e.water) fx.event({ type: 'splash', x: e.x, z: e.z }, sim);
+            }
         },
         update(_sim, dt, time) {
             const c = sim.craft;
@@ -156,7 +187,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             // craft pose
             craft.group.position.set(c.x, c.y, c.z);
             craft.group.rotation.y = -c.yaw;
-            craft.update(dt, { bank: c.bank, pitch: Math.max(-0.35, Math.min(0.35, c.vy * 0.035)), thrust: Math.min(1, c.speed / 22), boost: c.boostT > 0 ? 1 : 0, light: c.light, wet: c.wet });
+            craft.update(dt, { bank: c.bank, pitch: c.pitch, thrust: Math.min(1, c.speed / 22), boost: c.boostT > 0 ? 1 : 0, light: c.light, wet: c.wet });
             craft.group.updateMatrixWorld(true);
             focus.set(c.x, c.y, c.z);
             // searchlight shared with the shaders
@@ -193,7 +224,14 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             // under water: a dense teal fog
             const under = camera.position.y < 0;
             scene.fog.color.copy(under ? look.underFog : look.fogColor);
-            scene.fog.density = under ? 0.06 : look.fogDensity;
+            scene.fog.density = under ? 0.06 : look.fogDensity * (1 + (look.highFog ?? 2.5) * c.high);
+            for (const b of beacons) {
+                const d = Math.hypot(b.s.x - camera.position.x, b.s.z - camera.position.z);
+                const rec = sim.entry(b.s.id);
+                const want = (rec && rec.stars >= 2 ? 0.25 : 1) * Math.min(1, Math.max(0, (d - 30) / 50)) * (look.beacon ?? 1);
+                b.m.uniforms.uK.value += (want - b.m.uniforms.uK.value) * Math.min(1, dt * 3);
+                b.mesh.visible = b.m.uniforms.uK.value > 0.01 && !b.s.gone;
+            }
             scene.background.copy(scene.fog.color);
             sky.mesh.visible = !under;
             sky.update(dt, time, camera.position);
@@ -223,8 +261,10 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
                 const dist = Math.hypot(x - sim.craft.x, y - sim.craft.y, z - sim.craft.z);
                 out.push({ x: sx, y: sy, kind, color, label, edge: !inside, dist: Math.round(dist) });
             };
+            const tut = sim.tutorial && sim.tutorial.site;
             for (const s of sim.sites) {
-                if (!(s.reveal > 0) && !(s.found && extra.alwaysMark)) continue;
+                const scanned = sim.scanT > 0 && !sim.entry(s.id);
+                if (!(s.reveal > 0) && !scanned && s !== tut && !(s.found && extra.alwaysMark)) continue;
                 const rec = sim.entry(s.id) || sim.entry(s.id + ':fate');
                 if (rec && rec.stars >= 3 && !extra.alwaysMark) continue;
                 add(s.x, s.y + 1, s.z, rec ? 'done' : 'site', s.color, s.title);

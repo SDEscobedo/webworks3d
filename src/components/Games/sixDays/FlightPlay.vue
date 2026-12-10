@@ -42,10 +42,34 @@
             <div class="meter mt-1"><span class="lbl">Energy</span><div class="bar"><div class="fill bg-cyan-400" :style="{ width: pct(hud.energy) }"></div></div></div>
             <div class="meter mt-1"><span class="lbl">Lamp<span v-if="hud.light" class="text-amber-300"> on</span></span><div class="bar"><div class="fill bg-amber-200" :style="{ width: pct(hud.battery) }"></div></div></div>
             <div v-if="hud.heat != null" class="meter mt-1"><span class="lbl">Heat</span><div class="bar"><div class="fill" :style="{ width: pct(hud.heat), background: heatColor }"></div></div></div>
+            <div v-if="hud.signal" class="meter mt-1"><span class="lbl">Life<span v-if="hud.signal.warmer" class="text-amber-300"> warmer</span><span v-else-if="hud.signal.colder" class="text-sky-300"> colder</span></span><div class="bar"><div class="fill signal" :style="{ width: pct(hud.signal.k) }"></div></div></div>
             <p class="mt-1 text-[0.68rem] sm:text-xs font-mono text-slate-200">
                 Journal {{ hud.entries }}<span v-if="hud.species">/{{ hud.species }}</span><span v-if="hud.remaining > 0" class="text-slate-400"> &middot; {{ hud.remaining }} more for the portal</span>
                 <span v-if="hud.heat != null" class="ml-1" :class="hud.wet ? 'text-cyan-300' : hud.shade ? 'text-emerald-300' : 'text-amber-300'">&middot; {{ hud.wet ? 'cooling in water' : hud.shade ? 'in shade' : 'in sun' }}</span>
             </p>
+        </div>
+
+        <!-- flight instruments: attitude, altitude, throttle; radar -->
+        <div v-if="!outcome && !loading" class="instr absolute z-10 pointer-events-none" :class="isTouch ? 'touch' : 'desk'">
+            <div class="adi" :title="'Pitch ' + deg(hud.pitch) + '°'">
+                <div class="horizon" :style="{ transform: `rotate(${-(hud.bank || 0) * 57.3}deg) translateY(${(hud.pitch || 0) * 46}px)` }"><div class="sky"></div><div class="ground"></div></div>
+                <span class="wings"></span>
+                <span class="pitchlbl">{{ deg(hud.pitch) > 0 ? '+' : '' }}{{ deg(hud.pitch) }}°</span>
+            </div>
+            <div class="radar" aria-hidden="true">
+                <span class="ring"></span><span v-if="hud.radar && hud.radar.ping >= 0 && hud.radar.ping < 1" class="pulse" :style="{ width: hud.radar.ping * 100 + '%', height: hud.radar.ping * 100 + '%' }"></span>
+                <span class="me"></span>
+                <span v-for="(b, i) in (hud.radar ? hud.radar.blips : [])" :key="i" class="blip" :style="{ left: 50 + b.x * 46 + '%', top: 50 + b.y * 46 + '%', opacity: b.a, '--c': b.color }"></span>
+            </div>
+            <div class="readout font-mono">
+                <p><span class="k">ALT</span> {{ hud.altitude }} m</p>
+                <p><span class="k">GND</span> <span :class="hud.clearance < 6 ? 'text-red-300' : ''">{{ hud.clearance }}</span> m</p>
+                <p><span class="k">SPD</span> {{ hud.speed }} <span class="k">THR</span> {{ Math.round((hud.throttle || 0) * 100) }}%</p>
+            </div>
+        </div>
+        <div v-if="tutorialText && !outcome && !paused" class="tutor absolute left-1/2 -translate-x-1/2 z-10 pointer-events-none text-center" :class="isTouch ? 'bottom-[19rem]' : 'bottom-24'">
+            <p class="step">{{ tutorialStep }}</p>
+            <p class="text-sm sm:text-base">{{ tutorialText }}</p>
         </div>
 
         <!-- buttons -->
@@ -68,12 +92,16 @@
             <p v-if="hud.newEntry" class="toast ok">New Field Journal entry: {{ hud.newEntry.title }}</p>
             <p v-if="hud.disturb" class="toast bad">Observe, don't change: you disturbed life (&minus;120)</p>
             <p v-if="hud.gust" class="toast warn">Gust coming</p>
+            <p v-if="hud.crashT" class="toast bad">Crash! The hull took heavy damage; the craft is back in the air</p>
+            <p v-else-if="hud.high > 0" class="toast warn">High haze: debris and lightning find you up here. Descend.</p>
+            <p v-if="hud.clearance < 5 && hud.speed > 14 && !hud.wet && !hud.crashT" class="toast warn">Terrain: pull up</p>
             <p v-if="hud.heat != null && hud.heat > 0.8" class="toast bad">Overheating: find cloud shadow or dip into the water</p>
         </div>
 
         <!-- touch controls -->
         <template v-if="isTouch && !paused && !outcome && !loading">
             <div ref="joy" class="joy absolute left-3 bottom-5 z-20" @pointerdown.prevent="joyDown" @pointermove.prevent="joyMove" @pointerup="joyUp" @pointercancel="joyUp">
+                <span class="jl up">climb</span><span class="jl dn">dive</span>
                 <div class="knob" :style="{ transform: `translate(${joy.x * 34}px, ${-joy.y * 34}px)` }"></div>
             </div>
             <div class="absolute right-3 bottom-5 z-20 flex items-end gap-2">
@@ -83,8 +111,8 @@
                     <button class="mid" :class="[btn.boost ? 'on' : '', hud.boostReady ? '' : 'dim']" @pointerdown.prevent="press('boost', true)" @pointerup="press('boost', false)" @pointercancel="press('boost', false)" @pointerleave="press('boost', false)">Boost</button>
                 </div>
                 <div class="flex flex-col gap-2 items-center">
-                    <button class="sm" :class="btn.climbUp ? 'on' : ''" aria-label="Climb" @pointerdown.prevent="press('climbUp', true)" @pointerup="press('climbUp', false)" @pointercancel="press('climbUp', false)" @pointerleave="press('climbUp', false)">&#9650;</button>
-                    <button class="sm" :class="btn.climbDown ? 'on' : ''" aria-label="Dive" @pointerdown.prevent="press('climbDown', true)" @pointerup="press('climbDown', false)" @pointercancel="press('climbDown', false)" @pointerleave="press('climbDown', false)">&#9660;</button>
+                    <button class="sm" :class="btn.faster ? 'on' : ''" aria-label="Faster (throttle up)" @pointerdown.prevent="press('faster', true)" @pointerup="press('faster', false)" @pointercancel="press('faster', false)" @pointerleave="press('faster', false)">Fast</button>
+                    <button class="sm" :class="btn.slower ? 'on' : ''" aria-label="Slower (throttle down)" @pointerdown.prevent="press('slower', true)" @pointerup="press('slower', false)" @pointercancel="press('slower', false)" @pointerleave="press('slower', false)">Slow</button>
                     <button class="cam" :class="btn.camera ? 'on' : ''" aria-label="Camera: hold to frame, release to shoot" @pointerdown.prevent="press('camera', true)" @pointerup="press('camera', false)" @pointercancel="press('camera', false)" @pointerleave="press('camera', false)">
                         <svg class="w-8 fill-white mx-auto" viewBox="0 0 24 24"><path d="M9 3L7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>
                     </button>
@@ -92,7 +120,7 @@
             </div>
         </template>
         <p v-if="!isTouch && !paused && !outcome" class="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none text-[0.68rem] font-mono text-blue-200/70 whitespace-nowrap">
-            W/S speed &middot; A/D steer &middot; E/R climb &middot; Q/F dive &middot; hold Space: camera &middot; Shift/X boost &middot; C sonar &middot; L lamp &middot; Esc pause
+            <template v-if="hud.mouse">Mouse: fly toward the pointer, hold click: camera &middot; </template>W/S nose up/down &middot; A/D turn &middot; R/F or wheel: throttle &middot; hold Space: camera &middot; Shift boost &middot; C sonar &middot; L lamp &middot; G mouse {{ hud.mouse ? 'off' : 'on' }} &middot; Esc pause
         </p>
 
         <!-- pause menu -->
@@ -109,7 +137,7 @@
                 </div>
             </div>
             <div v-else class="card w-[min(30rem,94%)] max-h-[90%] overflow-y-auto">
-                <journal-page :entries="journalEntries" :run="runEntries" />
+                <journal-page :entries="journalEntries" :run="runEntries" :hints="hints" />
                 <div class="mt-3 text-center"><button class="btn primary" @click.stop="showJournal = false">Back</button></div>
             </div>
         </div>
@@ -160,8 +188,8 @@ export default {
     data() {
         return {
             loading: true, isTouch: false, paused: false, outcome: null, newBest: false, showJournal: false,
-            joy: { x: 0, y: 0 }, btn: { camera: false, boost: false, climbUp: false, climbDown: false },
-            journalEntries: [], runEntries: [],
+            joy: { x: 0, y: 0 }, btn: { camera: false, boost: false, faster: false, slower: false },
+            journalEntries: [], runEntries: [], hints: [],
             hud: { phase: '', caption: '', hull: 1, energy: 1, battery: 1, light: false, heat: null, entries: 0, species: 0, framing: false, focus: 0, markers: [], preview: null, result: null },
         };
     },
@@ -185,6 +213,23 @@ export default {
             if (p.angle < 0.7) return 'Look down on it from higher';
             if (p.light < 0.9) return 'Too dark: use the lamp';
             return 'Good shot';
+        },
+        tutorialStep() {
+            const i = ['fly', 'sonar', 'lamp', 'frame', 'shoot'].indexOf(this.hud.tutorial);
+            return i < 0 ? '' : `Field training ${i + 1}/5`;
+        },
+        tutorialText() {
+            const t = this.hud.tutorial, touch = this.isTouch, mouse = this.hud.mouse;
+            if (!t) return '';
+            return {
+                fly: touch ? 'Fly to the glowing column ahead: stick up = climb, down = dive, sideways = turn.'
+                    : mouse ? 'Fly to the glowing column ahead: move the mouse to steer (up = climb, down = dive), or W/S and A/D.'
+                        : 'Fly to the glowing column ahead: W/S nose up and down, A/D turn.',
+                sonar: touch ? 'Tap Sonar: it shows where unrecorded life is, on the radar and the screen edges.' : 'Press C for a sonar ping: it shows where unrecorded life is, on the radar and the screen edges.',
+                lamp: touch ? 'Tap Lamp: photos in the dark need light.' : 'Press L for the searchlight: photos in the dark need light.',
+                frame: touch ? 'Hold the camera button over the life until the focus ring turns green.' : (mouse ? 'Hold the mouse button or Space over the life until the focus ring turns green.' : 'Hold Space over the life until the focus ring turns green.'),
+                shoot: touch ? 'Release to take the photo.' : 'Release to take the photo.',
+            }[t] || '';
         },
         resultTitle() { return this.hud.result ? this.hud.result.title : ''; },
         starHint() {
@@ -223,12 +268,14 @@ export default {
     },
     methods: {
         pct: (x) => (Math.max(0, Math.min(1, x || 0)) * 100).toFixed(1) + '%',
+        deg: (r) => Math.round((r || 0) * 57.3),
         pause() {
             if (this.runner && !this.outcome) {
                 this.runner.pause(); this.paused = true;
                 this.joy = { x: 0, y: 0 };
                 for (const k in this.btn) this.btn[k] = false;
                 this.runEntries = this.runner.sim.entries.map((e) => ({ ...e }));
+                this.hints = this.runner.sim.sites.filter((q) => q.hint).map((q) => ({ id: q.id, level: this.level.id, title: q.title, hint: q.hint, color: q.color }));
                 this.journalEntries = Object.values(loadJournal().entries);
             }
         },
@@ -330,6 +377,30 @@ export default {
 .cam { width: 5.4rem; height: 5.4rem; background: rgba(8, 145, 178, 0.5); }
 .sm.on, .mid.on, .cam.on { background: rgba(34, 211, 238, 0.75); }
 .dim { opacity: 0.45; }
+.fill.signal { background: linear-gradient(90deg, #38bdf8, #fbbf24); }
+.instr { display: flex; gap: 0.4rem; align-items: flex-end; }
+.instr.desk { left: 0.6rem; bottom: 1.9rem; }
+.instr.touch { left: 0.5rem; bottom: 14.2rem; gap: 0.3rem; }
+.adi { position: relative; width: 4.6rem; height: 4.6rem; border-radius: 9999px; overflow: hidden; border: 2px solid rgba(148, 163, 184, 0.7); background: #0b1220; box-shadow: 0 0 6px #000; }
+.instr.touch .adi, .instr.touch .radar { width: 3.6rem; height: 3.6rem; }
+.adi .horizon { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; }
+.adi .sky { height: 50%; background: linear-gradient(#1e3a5f, #3b6e9e); }
+.adi .ground { height: 50%; background: linear-gradient(#6b4423, #3a2414); border-top: 2px solid #f8fafc; }
+.adi .wings { position: absolute; left: 18%; right: 18%; top: 50%; height: 3px; margin-top: -1.5px; background: #fbbf24; box-shadow: 0 0 3px #000; }
+.adi .wings::after { content: ''; position: absolute; left: 50%; top: -3px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 9999px; background: #fbbf24; }
+.adi .pitchlbl { position: absolute; left: 0; right: 0; bottom: 0.1rem; text-align: center; font: 600 0.55rem ui-monospace, monospace; color: #fff; text-shadow: 0 1px 2px #000; }
+.radar { position: relative; width: 4.6rem; height: 4.6rem; border-radius: 9999px; background: radial-gradient(circle, rgba(8, 47, 73, 0.75), rgba(2, 6, 23, 0.85)); border: 2px solid rgba(103, 232, 249, 0.45); overflow: hidden; }
+.radar .ring { position: absolute; inset: 25%; border-radius: 9999px; border: 1px solid rgba(103, 232, 249, 0.25); }
+.radar .pulse { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 9999px; border: 2px solid rgba(103, 232, 249, 0.8); }
+.radar .me { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -5px 0 0 -4px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 9px solid #e0f2fe; }
+.radar .blip { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 9999px; background: var(--c); box-shadow: 0 0 6px var(--c); }
+.readout { font-size: 0.62rem; line-height: 1.25; color: #e2e8f0; text-shadow: 0 1px 2px #000; background: rgba(2, 6, 23, 0.55); border-radius: 0.3rem; padding: 0.15rem 0.35rem; }
+.instr.touch .readout { font-size: 0.56rem; }
+.readout .k { color: #7dd3fc; }
+.tutor { width: min(30rem, 92%); background: rgba(2, 6, 23, 0.72); border: 1px solid rgba(252, 211, 77, 0.6); border-radius: 0.4rem; padding: 0.35rem 0.7rem; color: #fef9c3; text-shadow: 0 1px 2px #000; }
+.tutor .step { font: 600 0.6rem ui-monospace, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #fcd34d; }
+.jl { position: absolute; font: 600 0.55rem ui-monospace, monospace; color: rgba(219, 234, 254, 0.7); pointer-events: none; }
+.jl.up { top: 0.25rem; } .jl.dn { bottom: 0.25rem; }
 .card { background: rgba(2, 6, 23, 0.94); border: 1px solid rgba(103, 232, 249, 0.35); border-radius: 0.5rem; padding: 1rem; }
 .btn { padding: 0.45rem 0.9rem; border-radius: 0.3rem; background: rgba(30, 58, 138, 0.55); border: 1px solid rgba(147, 197, 253, 0.4); color: #dbeafe; font-size: 0.9rem; }
 .btn:hover { background: rgba(59, 130, 246, 0.55); }

@@ -15,17 +15,18 @@ import { createDay1BView } from './view1b.js';
 
 const VIEWS = { day1a: createDay1AView, day1b: createDay1BView };
 const HUD_INTERVAL = 0.08;
-// keys -> [steer, throttle, climb]
+// keys -> [turn, pitch]; throttle is a lever (R/F, mouse wheel)
 const AXES = {
-    KeyA: [-1, 0, 0], ArrowLeft: [-1, 0, 0], KeyD: [1, 0, 0], ArrowRight: [1, 0, 0],
-    KeyW: [0, 1, 0], ArrowUp: [0, 1, 0], KeyS: [0, -1, 0], ArrowDown: [0, -1, 0],
-    KeyE: [0, 0, 1], KeyR: [0, 0, 1], KeyQ: [0, 0, -1], KeyF: [0, 0, -1],
+    KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
+    KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
 };
+const THROTTLE = { KeyR: 1, KeyF: -1 };
 const BUTTONS = { Space: 'camera', ShiftLeft: 'boost', ShiftRight: 'boost', KeyX: 'boost', KeyC: 'sonar', KeyL: 'light' };
 const SOUND_FOR = {
     shutter: 'shutter', sonar: 'sonar', echo: 'echo', impact: 'impact', boost: 'dash', splash: 'splash', denied: 'denied',
     disturb: 'disturb', scrape: 'hit', lightning: 'thunder', portal: 'portal', entry: 'entry', frame: 'focus', light: 'click',
     overheat: 'warn', gust: 'updraft', plume: 'burn', win: 'win', lose: 'lose', sunPhoto: 'shelter',
+    crash: 'impact', high: 'warn', tutorial: 'click',
 };
 
 export function createFlightRunner(container, level, { sound, seed = (Date.now() % 100000) + 1, onHud = () => {}, onOutcome = () => {} } = {}) {
@@ -60,24 +61,58 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
     if (ro) ro.observe(container);
 
     // ---------- input ----------
+    // Keys: W/S (or up/down) pitch the nose, A/D (or left/right) turn, R/F
+    // or the wheel set the throttle lever. Mouse flight (desktop, on by
+    // default, G toggles): the craft steers toward the pointer, measured
+    // from the centre of the view. Touch: the stick's Y pitches, X turns;
+    // buttons for throttle, camera, boost, sonar, lamp.
     const keys = new Set();
     const stick = { x: 0, y: 0 };
-    const held = { camera: false, boost: false, climbUp: false, climbDown: false };
+    const held = { camera: false, boost: false, faster: false, slower: false };
     const edges = { sonar: false, light: false };
     const keyHeld = { camera: false, boost: false };
-    const input = { mx: 0, my: 0, climb: 0, camera: false, boost: false, sonar: false, light: false };
-    function readInput() {
-        let sx = stick.x, sy = stick.y, cl = (held.climbUp ? 1 : 0) - (held.climbDown ? 1 : 0);
-        for (const k of keys) { const d = AXES[k]; if (d) { sx += d[0]; sy += d[1]; cl += d[2]; } }
+    const mouse = { on: !touch, x: 0, y: 0, active: false, idleT: 9 };
+    let throttle = 0; // the lever, -1..1 (0 = cruise)
+    const input = { mx: 0, my: 0, pitch: 0, camera: false, boost: false, sonar: false, light: false };
+    function readInput(dt) {
+        let sx = stick.x, sy = stick.y, kx = 0, ky = 0;
+        for (const k of keys) { const d = AXES[k]; if (d) { kx += d[0]; ky += d[1]; } }
+        let th = (held.faster ? 1 : 0) - (held.slower ? 1 : 0);
+        for (const k of keys) if (THROTTLE[k]) th += THROTTLE[k];
+        throttle = Math.max(-1, Math.min(1, throttle + th * dt * 1.2));
+        sx += kx; sy += ky;
+        // the mouse steers when no key or stick does
+        if (mouse.on && mouse.active && !kx && !ky && !stick.x && !stick.y) {
+            const dz = (v) => (Math.abs(v) < 0.06 ? 0 : (v - Math.sign(v) * 0.06) / 0.94);
+            sx = dz(mouse.x) * 1.6; sy = dz(-mouse.y) * 1.8;
+        }
         input.mx = Math.max(-1, Math.min(1, sx));
-        input.my = Math.max(-1, Math.min(1, sy));
-        input.climb = Math.max(-1, Math.min(1, cl));
+        input.pitch = Math.max(-1, Math.min(1, sy));
+        input.my = throttle;
         input.camera = held.camera || keyHeld.camera;
         input.boost = held.boost || keyHeld.boost;
         input.sonar = edges.sonar; input.light = edges.light;
         edges.sonar = edges.light = false;
         return input;
     }
+    const cv = renderer.domElement;
+    function onMove(e) {
+        if (e.pointerType && e.pointerType !== 'mouse') return;
+        const r = cv.getBoundingClientRect();
+        mouse.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+        mouse.y = ((e.clientY - r.top) / r.height) * 2 - 1;
+        mouse.active = true;
+    }
+    function onLeave() { mouse.active = false; }
+    function onWheel(e) { e.preventDefault(); throttle = Math.max(-1, Math.min(1, throttle - Math.sign(e.deltaY) * 0.15)); }
+    function onDown(e) { if (e.pointerType === 'mouse' && e.button === 0) keyHeld.camera = true; }
+    function onUp(e) { if (e.pointerType === 'mouse' && e.button === 0) keyHeld.camera = false; }
+    cv.addEventListener('pointermove', onMove);
+    cv.addEventListener('pointerleave', onLeave);
+    cv.addEventListener('wheel', onWheel, { passive: false });
+    cv.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    cv.style.cursor = mouse.on ? 'crosshair' : '';
 
     // ---------- loop ----------
     let paused = false, hidden = false, reported = false, autoBot = false;
@@ -95,6 +130,35 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
         const v = viewOf(c, s);
         return { title: s.title || 'The Sun', stars: q.stars, q: q.q, dist: Math.round(v.dist), parts: q.parts };
     }
+    // radar blips: unrecorded life around the craft, in craft terms (up =
+    // ahead), shown after a ping (fading) and always when close
+    const RADAR_R = 220;
+    function radar() {
+        const c = sim.craft, out = [];
+        const f = Math.max(0, Math.min(1, sim.scanT / 2));
+        for (const s of sim.sites) {
+            if (s.gone || sim.entry(s.id)) continue;
+            const dx = s.x - c.x, dz = s.z - c.z, d = Math.hypot(dx, dz);
+            const a = f > 0 ? f : d < 50 ? 0.5 : 0;
+            if (!a || d > RADAR_R) continue;
+            const rel = Math.atan2(dx, -dz) - c.yaw;
+            out.push({ x: Math.sin(rel) * d / RADAR_R, y: -Math.cos(rel) * d / RADAR_R, a, color: s.color });
+        }
+        return { blips: out, ping: c.sonarT >= 0 ? c.sonarT * CRAFT.sonarSpeed / RADAR_R : -1 };
+    }
+    // the "warmer" cue: closeness to the nearest unrecorded life, and whether
+    // it is rising
+    let lastNear = Infinity, trend = 0;
+    function signal() {
+        const c = sim.craft;
+        let d = Infinity;
+        for (const s of sim.sites) if (!s.gone && !sim.entry(s.id)) d = Math.min(d, Math.hypot(s.x - c.x, s.y - c.y, s.z - c.z));
+        if (!isFinite(d)) return null;
+        trend += ((lastNear - d) * 12 - trend) * 0.3;
+        lastNear = d;
+        return { k: Math.max(0, Math.min(1, 1 - d / 160)), warmer: trend > 0.6, colder: trend < -0.6 };
+    }
+    let crashT = 0;
     function pushHud(force) {
         if (!force && hudTimer > 0) return;
         hudTimer = HUD_INTERVAL;
@@ -109,7 +173,11 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
             result: resultT > 0 ? lastResult : null, flash: flashT > 0,
             disturb: disturbT > 0, hurt: hurtT > 0, newEntry: entryT > 0 ? sim.entries[sim.entries.length - 1] : null,
             markers: view.markers(W, H),
-            altitude: Math.round(c.y), speed: Math.round(c.speed),
+            altitude: Math.round(c.y), speed: Math.round(c.speed), throttle,
+            pitch: c.pitch, bank: c.bank, clearance: Math.round(c.y - Math.max(0, sim.world.height(c.x, c.z))),
+            high: c.high, crashT: crashT > 0, mouse: mouse.on && !touch,
+            tutorial: sim.tutorial ? sim.tutorial.id : null,
+            radar: radar(), signal: signal(),
             remaining: sim.need && sim.phase === 'explore' ? sim.need - sim.entries.length : 0,
             gust: sim.gust && !sim.gust.on ? 1 : 0,
             paused,
@@ -126,6 +194,7 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
             }
             if (e.type === 'disturb') disturbT = 1.6;
             if (e.type === 'hurt') hurtT = 0.4;
+            if (e.type === 'crash') crashT = 2.2;
             if (e.type === 'entry' && e.isNew) entryT = 2.5;
             if (e.type === 'phase' && sound) sound.stage();
             if (e.type === 'debrisWarn' && sound && Math.hypot(e.x - sim.craft.x, e.z - sim.craft.z) < 45) sound.warn();
@@ -137,14 +206,14 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
             acc += dt;
             let n = 0;
             while (acc >= FIXED_DT && n < 8) {
-                sim.step(autoBot ? level.bot(sim) : readInput(), FIXED_DT);
+                sim.step(autoBot ? level.bot(sim) : readInput(FIXED_DT), FIXED_DT);
                 acc -= FIXED_DT;
                 n++;
                 handle(sim.drainEvents());
             }
             if (n === 8) acc = 0;
             time += dt;
-            flashT -= dt; resultT -= dt; disturbT -= dt; hurtT -= dt; entryT -= dt;
+            flashT -= dt; resultT -= dt; disturbT -= dt; hurtT -= dt; entryT -= dt; crashT -= dt;
         }
         hudTimer -= dt;
         view.update(sim, paused ? 0 : dt, time);
@@ -189,7 +258,7 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
 
     function clearInput() {
         keys.clear(); stick.x = stick.y = 0;
-        held.camera = held.boost = held.climbUp = held.climbDown = false;
+        held.camera = held.boost = held.faster = held.slower = false;
         keyHeld.camera = keyHeld.boost = false;
     }
 
@@ -198,13 +267,14 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
         get sim() { return sim; },
         get paused() { return paused; },
         setStick(x, y) { stick.x = x; stick.y = y; },
-        // on-screen buttons: camera, boost, climbUp, climbDown (held); sonar, light (taps)
+        // on-screen buttons: camera, boost, faster, slower (held); sonar, light (taps)
         setButton(name, down) {
             if (name === 'sonar' || name === 'light') { if (down) edges[name] = true; return; }
             if (name in held) held[name] = !!down;
         },
         key(code, down) {
-            if (AXES[code]) { if (down) keys.add(code); else keys.delete(code); return true; }
+            if (AXES[code] || THROTTLE[code]) { if (down) keys.add(code); else keys.delete(code); return true; }
+            if (code === 'KeyG') { if (down) { mouse.on = !mouse.on; cv.style.cursor = mouse.on ? 'crosshair' : ''; pushHud(true); } return true; }
             const b = BUTTONS[code];
             if (!b) return false;
             if (b === 'sonar' || b === 'light') { if (down) edges[b] = true; } else keyHeld[b] = !!down;
@@ -227,6 +297,11 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
         dispose() {
             stop();
             if (ro) ro.disconnect();
+            cv.removeEventListener('pointermove', onMove);
+            cv.removeEventListener('pointerleave', onLeave);
+            cv.removeEventListener('wheel', onWheel);
+            cv.removeEventListener('pointerdown', onDown);
+            window.removeEventListener('pointerup', onUp);
             if (sound) sound.stopAll();
             scene.traverse((o) => { if (o.isInstancedMesh && o.dispose) o.dispose(); });
             scene.clear();
@@ -245,7 +320,7 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
             advance(seconds, useBot = true) {
                 const n = Math.round(seconds / FIXED_DT);
                 for (let i = 0; i < n && sim.phase !== 'outcome'; i++) {
-                    sim.step(useBot ? level.bot(sim) : { mx: 0, my: 0, climb: 0 }, FIXED_DT);
+                    sim.step(useBot ? level.bot(sim) : { mx: 0, my: 0, pitch: 0 }, FIXED_DT);
                     for (const e of sim.drainEvents()) view.event(e, sim);
                     if (i % 6 === 0) view.update(sim, FIXED_DT * 6, time += FIXED_DT * 6);
                 }

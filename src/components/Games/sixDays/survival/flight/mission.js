@@ -212,7 +212,7 @@ export function createMissionBase(seed, world, opts) {
     // fly to the nearby glowing vent -> sonar -> lamp -> frame -> shoot.
     // Steps: { id, done(sim, inp) }; sim.tutorial = { step, t, site }
     const TUT = [
-        { id: 'fly', done: (c, t) => Math.hypot(c.x - t.site.x, c.z - t.site.z) < 55 },
+        { id: 'fly', done: (c, t) => Math.hypot(c.x - t.site.x, c.z - t.site.z) < 38 },
         { id: 'sonar', done: (c) => c.sonarT >= 0 },
         { id: 'lamp', done: (c) => c.light || !opts.needsLamp },
         { id: 'frame', done: (c) => c.framing && c.focus >= 1 },

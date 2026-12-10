@@ -20,7 +20,7 @@ export function clearingLook(sim) {
         deep: lin(0x0a2733), shallow: lin(0x2a8580), foam: lin(0xe9eef0), amb: 0.32, waveAmp: 1.2, under: lin(0x0e4a50),
         waterFog: lin(0x0d3d44), lifeAmb: 0.55, lifeSun: 0.85, ventGlow: 0.0,
         hemiSky: lin(0xb9c8d8), hemiGround: lin(0x3c3a30), hemiK: 0.85, keyCol: lin(0xfff0dc), keyK: 2.3,
-        shadow: 0.5, ash: false, lava: 0.15, exposure: 0.95, vfGain: 0.15, surfaceSteam: false,
+        shadow: 0.5, ash: false, lava: 0.15, exposure: 0.95, beacon: 0.55, beaconTint: 0xfff0c0, highFog: 0.6, vfGain: 0.15, surfaceSteam: false,
         env: { top: 0x5a7aa0, horizon: 0xc0bcb0, bottom: 0x3a4044, spots: [{ dir: [s.dx, s.dy, s.dz], color: 0xfff0d0, size: 0.05, power: 25 }] },
     };
 }
