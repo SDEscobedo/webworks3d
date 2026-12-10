@@ -475,7 +475,7 @@ export default {
 .recorded .stars { font-size: 1.2rem; color: #475569; }
 @keyframes rise { 0% { opacity: 0; transform: translate(-50%, 12px) scale(0.9); } 10% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 80% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; } }
 .nogood { top: 64%; max-width: 92vw; font-size: 0.85rem; color: #fee2e2; background: rgba(69, 10, 10, 0.7); border: 1px solid rgba(248, 113, 113, 0.7); border-radius: 0.35rem; padding: 0.25rem 0.7rem; text-shadow: 0 1px 2px #000; animation: rise 2.4s ease-out forwards; }
-@media (max-width: 640px) { .recorded { top: 47%; } .nogood { top: 50%; } }
+@media (max-width: 640px) { .recorded { top: 46%; } .nogood { top: 41%; } }
 .chips { display: flex; gap: 0.25rem; justify-content: center; flex-wrap: wrap; margin-top: 0.2rem; }
 .chips span { font-size: 0.6rem; padding: 0 0.3rem; border-radius: 0.2rem; border: 1px solid; }
 .chips .ok { color: #bbf7d0; border-color: rgba(52, 211, 153, 0.6); }
