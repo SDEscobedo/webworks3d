@@ -134,6 +134,8 @@ export function createSound() {
         sink() { tone({ type: 'sine', f0: 240, f1: 140, dur: 0.25, peak: 0.035 }); },
         updraft() { noise({ dur: 0.5, peak: 0.025, freq: 600, attack: 0.15 }); },
         chase() { tone({ type: 'sawtooth', f0: 90, f1: 70, dur: 0.5, peak: 0.04, attack: 0.08 }); },
+        // the craft destroyed: a loud crack, a deep boom and a long rumble (one-shot)
+        explode() { noise({ dur: 0.25, peak: 0.32, freq: 2400 }); tone({ type: 'sawtooth', f0: 95, f1: 30, dur: 1.4, peak: 0.3, attack: 0.005 }); tone({ type: 'sine', f0: 55, f1: 22, dur: 2.6, peak: 0.42, attack: 0.01 }); noise({ dur: 2.2, peak: 0.22, freq: 260, attack: 0.02 }); },
         impact() { tone({ type: 'sine', f0: 70, f1: 28, dur: 2.2, peak: 0.35, attack: 0.02 }); noise({ dur: 1.6, peak: 0.16, freq: 220, attack: 0.05 }); },
         debris() { noise({ dur: 0.25, peak: 0.07, freq: 500 }); },
         shelter() { tone({ type: 'sine', f0: 523, dur: 0.4, peak: 0.05 }); tone({ type: 'sine', f0: 784, dur: 0.5, peak: 0.04, delay: 0.12 }); },

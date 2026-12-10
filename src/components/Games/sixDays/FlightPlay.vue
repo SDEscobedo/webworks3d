@@ -44,10 +44,23 @@
             <div v-if="hud.heat != null" class="meter mt-1"><span class="lbl">Heat</span><div class="bar"><div class="fill" :style="{ width: pct(hud.heat), background: heatColor }"></div></div></div>
             <div v-if="hud.signal" class="meter mt-1"><span class="lbl">Life<span v-if="hud.signal.warmer" class="text-amber-300"> warmer</span><span v-else-if="hud.signal.colder" class="text-sky-300"> colder</span></span><div class="bar"><div class="fill signal" :style="{ width: pct(hud.signal.k) }"></div></div></div>
             <p class="mt-1 text-[0.68rem] sm:text-xs font-mono text-slate-200">
+                <span title="Crafts left">Crafts <span v-for="i in (hud.maxCrafts || 3)" :key="i" :class="i <= hud.crafts ? 'text-cyan-300' : 'text-slate-600'">&#9650;</span></span> &middot;
                 Journal {{ hud.entries }}<span v-if="hud.species">/{{ hud.species }}</span><span v-if="hud.remaining > 0" class="text-slate-400"> &middot; {{ hud.remaining }} more for the portal</span>
                 <span v-if="hud.heat != null" class="ml-1" :class="hud.wet ? 'text-cyan-300' : hud.shade ? 'text-emerald-300' : 'text-amber-300'">&middot; {{ hud.wet ? 'cooling in water' : hud.shade ? 'in shade' : 'in sun' }}</span>
             </p>
         </div>
+
+        <!-- the craft destroyed -->
+        <div v-if="hud.dead && !outcome" class="absolute inset-0 z-20 pointer-events-none flex flex-col items-center justify-center destroyed" role="alert">
+            <p class="big">CRAFT DESTROYED</p>
+            <p class="sub">{{ hud.dead.water ? 'It hit the sea too hard.' : 'It hit the ground too hard.' }}</p>
+            <p class="sub mt-2">
+                <template v-if="hud.dead.last">No crafts left.</template>
+                <template v-else>Crafts left: {{ hud.dead.left }} &middot; rewarping a new craft&hellip;</template>
+            </p>
+        </div>
+        <!-- mouse flight: the neutral band (the pointer there flies level) -->
+        <div v-if="hud.mouse && !hud.framing && !outcome && !paused" class="absolute left-0 right-0 pointer-events-none neutral" style="top: 40%; height: 20%"><span class="nl">level</span></div>
 
         <!-- flight instruments: attitude, altitude, throttle; radar -->
         <div v-if="!outcome && !loading" class="instr absolute z-10 pointer-events-none" :class="isTouch ? 'touch' : 'desk'">
@@ -92,9 +105,9 @@
             <p v-if="hud.newEntry" class="toast ok">New Field Journal entry: {{ hud.newEntry.title }}</p>
             <p v-if="hud.disturb" class="toast bad">Observe, don't change: you disturbed life (&minus;120)</p>
             <p v-if="hud.gust" class="toast warn">Gust coming</p>
-            <p v-if="hud.crashT" class="toast bad">Crash! The hull took heavy damage; the craft is back in the air</p>
-            <p v-else-if="hud.high > 0" class="toast warn">High haze: debris and lightning find you up here. Descend.</p>
-            <p v-if="hud.overLand && hud.clearance < 5 && hud.speed > 12 && !hud.crashT" class="toast warn">Terrain: pull up</p>
+            <p v-if="hud.grace" class="toast ok">New craft: a few seconds of grace</p>
+            <p v-if="hud.high > 0" class="toast warn">High haze: debris and lightning find you up here. Descend.</p>
+            <p v-if="hud.overLand && hud.clearance < 5 && hud.speed > 12 && !hud.dead" class="toast warn">Terrain: pull up</p>
             <p v-if="hud.heat != null && hud.heat > 0.8" class="toast bad">Overheating: find cloud shadow or dip into the water</p>
         </div>
 
@@ -377,6 +390,11 @@ export default {
 .cam { width: 5.4rem; height: 5.4rem; background: rgba(8, 145, 178, 0.5); }
 .sm.on, .mid.on, .cam.on { background: rgba(34, 211, 238, 0.75); }
 .dim { opacity: 0.45; }
+.destroyed { background: radial-gradient(ellipse at center, rgba(60, 0, 0, 0.15), rgba(30, 0, 0, 0.55)); }
+.destroyed .big { font: 800 clamp(1.6rem, 7vw, 3.4rem) ui-monospace, monospace; letter-spacing: 0.12em; color: #fecaca; text-shadow: 0 0 18px rgba(255, 60, 30, 0.9), 0 2px 3px #000; }
+.destroyed .sub { font-size: 0.95rem; color: #fee2e2; text-shadow: 0 1px 3px #000; }
+.neutral { border-top: 1px dashed rgba(186, 230, 253, 0.16); border-bottom: 1px dashed rgba(186, 230, 253, 0.16); background: rgba(186, 230, 253, 0.025); }
+.neutral .nl { position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%); font: 600 0.55rem ui-monospace, monospace; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(186, 230, 253, 0.35); }
 .fill.signal { background: linear-gradient(90deg, #38bdf8, #fbbf24); }
 .instr { display: flex; gap: 0.4rem; align-items: flex-end; }
 .instr.desk { left: 0.6rem; bottom: 1.9rem; }

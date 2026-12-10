@@ -108,6 +108,74 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
     const fx = createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world, quality });
     const lvl = extra.create ? extra.create({ a, scene, sim, shared, ocean, sky, smoke, glow, dot, puff, look, quality, sources, lives }) : null;
 
+    // ---------- the wreck: shards of a destroyed craft ----------
+    const shardGeo = a.track(new THREE.TetrahedronGeometry(0.55, 0));
+    const shardMat = a.trackMaterial(new THREE.MeshStandardMaterial({ color: lin(0xb9c2cc), metalness: 0.7, roughness: 0.35, emissive: lin(0xff6a20), emissiveIntensity: 0.6, envMap: env }));
+    const SHARDS = 28;
+    const shards = new THREE.InstancedMesh(shardGeo, shardMat, SHARDS);
+    shards.frustumCulled = false; shards.visible = false;
+    scene.add(shards);
+    const sh = Array.from({ length: SHARDS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), s: 1 }));
+    let shardT = -1;
+    const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), sv = new THREE.Vector3();
+    function explodeCraft(e) {
+        shardT = 0; shards.visible = true;
+        for (const p of sh) {
+            p.p.set(e.x + (Math.random() - 0.5) * 2, e.y + Math.random(), e.z + (Math.random() - 0.5) * 2);
+            const an = Math.random() * 6.283, up = 6 + Math.random() * 14, out = 6 + Math.random() * 16;
+            p.v.set(Math.cos(an) * out, up, Math.sin(an) * out);
+            p.w.set(Math.random() * 10, Math.random() * 10, Math.random() * 10);
+            p.s = 0.5 + Math.random() * 1.6;
+        }
+        // fireball, smoke pall and burning debris trails
+        fx.event({ type: 'impact', x: e.x, y: Math.max(0, e.y - 1), z: e.z, r: 16, near: 1 }, sim);
+        for (let i = 0; i < Math.round(90 * Q); i++) {
+            const an = Math.random() * 6.283, r = Math.random() * 3;
+            smoke.emit({ x: e.x + Math.cos(an) * r, y: e.y, z: e.z + Math.sin(an) * r, vx: Math.cos(an) * 4, vz: Math.sin(an) * 4, vy: 3 + Math.random() * 8, life: 4 + Math.random() * 4, size: 4 + Math.random() * 5, grow: 2.4, color: e.water ? 0xdfe6ea : 0x1d1a19, alpha: e.water ? 0.6 : 0.75, drag: 0.5, lift: 0.4 });
+        }
+        for (let i = 0; i < 120; i++) {
+            const an = Math.random() * 6.283, sp = 8 + Math.random() * 22;
+            glow.emit({ x: e.x, y: e.y, z: e.z, vx: Math.cos(an) * sp, vz: Math.sin(an) * sp, vy: Math.random() * 22, life: 0.8 + Math.random() * 1.6, size: 0.8 + Math.random() * 1.8, color: Math.random() < 0.6 ? 0xffa040 : 0xffffff, alpha: 1, drag: 0.5, lift: -16 });
+        }
+        if (e.water) {
+            // a huge splash and steam
+            for (let k = 0; k < 4; k++) fx.event({ type: 'splash', x: e.x + (Math.random() - 0.5) * 4, z: e.z + (Math.random() - 0.5) * 4 }, sim);
+            for (let i = 0; i < Math.round(70 * Q); i++) {
+                const an = Math.random() * 6.283, sp = 3 + Math.random() * 9;
+                smoke.emit({ x: e.x, y: 0.4, z: e.z, vx: Math.cos(an) * sp, vz: Math.sin(an) * sp, vy: 10 + Math.random() * 18, life: 1.6 + Math.random() * 1.4, size: 2 + Math.random() * 2, grow: 1.8, color: 0xe8f0f4, alpha: 0.8, drag: 0.6, lift: -14 });
+            }
+            ocean.addRing(e.x, e.z, 1);
+        }
+    }
+    function updateShards(dt) {
+        if (shardT < 0) return;
+        shardT += dt;
+        for (let i = 0; i < SHARDS; i++) {
+            const p = sh[i];
+            p.v.y -= 22 * dt;
+            p.p.addScaledVector(p.v, dt);
+            const g = Math.max(-0.3, world.height(p.p.x, p.p.z));
+            if (p.p.y < g) { p.p.y = g; p.v.multiplyScalar(0.3); p.v.y = Math.abs(p.v.y) * 0.3; }
+            p.r.x += p.w.x * dt; p.r.y += p.w.y * dt; p.r.z += p.w.z * dt;
+            q4.setFromEuler(p.r);
+            const k = p.s * Math.max(0, 1 - Math.max(0, shardT - 3.5) / 1.5);
+            m4.compose(p.p, q4, sv.set(k, k * 0.6, k));
+            shards.setMatrixAt(i, m4);
+            if (shardT < 2.5 && Math.random() < 0.3) smoke.emit({ x: p.p.x, y: p.p.y, z: p.p.z, vx: 0, vz: 0, vy: 1, life: 1.2, size: 1, grow: 2, color: 0x2a2624, alpha: 0.5, drag: 1 });
+        }
+        shards.instanceMatrix.needsUpdate = true;
+        shardMat.emissiveIntensity = Math.max(0, 0.9 - shardT * 0.3);
+        if (shardT > 5) { shardT = -1; shards.visible = false; }
+    }
+    function rewarp(e) {
+        // the new craft arrives through a small time portal
+        for (let i = 0; i < 90; i++) {
+            const an = Math.random() * 6.283, el = (Math.random() - 0.5) * 3, sp = 5 + Math.random() * 8;
+            glow.emit({ x: e.x, y: e.y, z: e.z, vx: Math.cos(an) * Math.cos(el) * sp, vz: Math.sin(an) * Math.cos(el) * sp, vy: Math.sin(el) * sp, life: 0.9, size: 1.2, color: Math.random() < 0.5 ? 0x7fe6ff : 0xffffff, alpha: 1, drag: 2.2 });
+        }
+    }
+    const Q = quality.particles;
+
     // ---------- camera ----------
     const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
     const wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
@@ -128,6 +196,12 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
         const dist = 10.5 + c.speed * 0.12, h = 3.6;
         wantPos.set(c.x - fx_ * dist * ch, c.y + h - dist * sh, c.z - fz * dist * ch);
         wantLook.set(c.x + fx_ * 7 * ch, c.y + 0.6 + 7 * sh, c.z + fz * 7 * ch);
+        if (sim.dead) {
+            // pull back and up from the wreck, looking at it
+            const d = sim.dead, t = d.t;
+            wantPos.set(d.x - fx_ * (16 + t * 7), d.y + 7 + t * 3.5, d.z - fz * (16 + t * 7));
+            wantLook.set(d.x, d.y + 1, d.z);
+        }
         if (!camInit) { camPos.copy(wantPos); camLook.copy(wantLook); camInit = true; }
         const k = 1 - Math.exp(-4.2 * dt), kl = 1 - Math.exp(-7 * dt);
         camPos.lerp(wantPos, k);
@@ -153,7 +227,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
         fovBoost += ((c.boostT > 0 ? 8 : 0) - fovBoost) * (1 - Math.exp(-6 * dt));
         camera.fov = baseFov + fovBoost - b * baseFov * 0.25;
         camera.updateProjectionMatrix();
-        craft.group.visible = b < 0.55;
+        craft.group.visible = b < 0.55 && !sim.dead;
         shared.cam.copy(p);
     }
 
@@ -175,11 +249,8 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
                 for (let i = 0; i < 26; i++) glow.emit({ x: e.x, y: e.y - 0.6, z: e.z, vx: (Math.random() - 0.5) * 10, vz: (Math.random() - 0.5) * 10, vy: 2 + Math.random() * 6, life: 0.5 + Math.random() * 0.4, size: 0.5, color: e.water ? 0xd8eef5 : (Math.random() < 0.5 ? 0xffc060 : 0xffffff), alpha: 1, drag: 0.6, lift: -14 });
                 if (e.water) fx.event({ type: 'splash', x: e.x, z: e.z }, sim);
             }
-            if (e.type === 'crash') {
-                shake = 1;
-                fx.event({ type: 'impact', x: e.x, y: Math.max(0, e.y - 1), z: e.z, r: 6, near: 1 }, sim);
-                if (e.water) fx.event({ type: 'splash', x: e.x, z: e.z }, sim);
-            }
+            if (e.type === 'destroyed') { shake = 1; explodeCraft(e); }
+            if (e.type === 'respawn') { rewarp(e); camInit = false; }
         },
         update(_sim, dt, time) {
             const c = sim.craft;
@@ -239,6 +310,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             terrain.update(dt, time);
             fx.update(dt, time, sim, camera.position, sources);
             if (lvl && lvl.update) lvl.update(dt, time, camera);
+            updateShards(dt);
             smoke.update(dt); glow.update(dt);
             const h = renderer.domElement.height;
             smoke.setScale(h * 0.6); glow.setScale(h * 0.6);
