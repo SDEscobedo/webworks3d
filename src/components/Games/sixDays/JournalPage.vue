@@ -1,0 +1,53 @@
+<template>
+    <section aria-label="Field Journal" class="text-left">
+        <h3 class="text-sm font-semibold text-amber-100 tracking-wide">FIELD JOURNAL <span class="font-normal text-slate-400">&middot; Day 1</span></h3>
+        <div v-for="g in groups" :key="g.level" class="mt-1.5">
+            <p class="text-[0.68rem] font-mono text-cyan-200/80">{{ g.label }} &middot; {{ g.items.length }} / {{ g.of }}</p>
+            <p v-if="!g.items.length" class="text-xs text-slate-500">No entries yet.</p>
+            <ul class="mt-1 grid gap-1" :class="compact ? 'sm:grid-cols-2' : ''">
+                <li v-for="e in g.items" :key="e.id" class="entry" :class="isNew(e) ? 'new' : ''">
+                    <span class="swatch" :style="{ '--c': e.color || '#ccc' }" aria-hidden="true"></span>
+                    <div class="min-w-0">
+                        <p class="text-xs text-white leading-tight">
+                            {{ e.title }}
+                            <span class="tag" :class="e.tag">{{ e.tag }}</span>
+                            <span class="text-amber-300 whitespace-nowrap"><span v-for="i in 3" :key="i" :class="i <= e.stars ? '' : 'text-slate-600'">&#9733;</span></span>
+                        </p>
+                        <p v-if="!compact" class="text-[0.68rem] text-slate-300 leading-snug">{{ e.caption }}</p>
+                    </div>
+                </li>
+            </ul>
+        </div>
+        <p class="mt-1.5 text-[0.62rem] text-slate-500">Scenes are stylized. Captions describe such life as it is known today; 1-B shows the preprint's hypothesis.</p>
+    </section>
+</template>
+
+<script>
+export default {
+    name: 'JournalPage',
+    props: {
+        entries: { type: Array, default: () => [] },
+        run: { type: Array, default: () => [] },
+        compact: { type: Boolean, default: false },
+    },
+    computed: {
+        groups() {
+            const g = (level, label, of) => ({ level, label, of, items: this.entries.filter((e) => e.level === level).sort((a, b) => (a.time || 0) - (b.time || 0)) });
+            return [g('day1a', '1-A Dark Waters', 8), g('day1b', '1-B The Clearing', 13)];
+        },
+    },
+    methods: {
+        isNew(e) { return this.run.some((r) => r.id === e.id && r.stars > 0); },
+    },
+};
+</script>
+
+<style scoped>
+.entry { display: flex; gap: 0.5rem; align-items: flex-start; padding: 0.3rem 0.4rem; border-radius: 0.3rem; background: rgba(30, 41, 59, 0.55); border: 1px solid rgba(148, 163, 184, 0.18); }
+.entry.new { border-color: rgba(252, 211, 77, 0.55); }
+.swatch { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 9999px; background: radial-gradient(circle at 40% 35%, #fff 0, var(--c) 30%, rgba(0, 0, 0, 0.6) 100%); box-shadow: 0 0 6px var(--c); }
+.tag { font-size: 0.58rem; padding: 0 0.3rem; border-radius: 0.2rem; border: 1px solid rgba(148, 163, 184, 0.5); color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.04em; }
+.tag.survivor { border-color: #34d399; color: #a7f3d0; }
+.tag.lost { border-color: #f87171; color: #fecaca; }
+.tag.hypothesis { border-color: #fbbf24; color: #fde68a; }
+</style>

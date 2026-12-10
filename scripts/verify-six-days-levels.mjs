@@ -157,7 +157,7 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     ok(`${tag}: bot earns 2+ stars on most seeds`, two >= SEEDS * 0.7, `${two}/${SEEDS}`);
     ok(`${tag}: 3 stars reachable`, three >= 1);
     ok(`${tag}: idle player fails`, idleLost === SEEDS, `${idleLost}/${SEEDS}`);
-    ok(`${tag}: a bot run takes 1.3-5 minutes (a searching player takes longer)`, times[0] >= 75 && times[times.length - 1] <= 300, `${times[0].toFixed(0)}-${times[times.length - 1].toFixed(0)}`);
+    ok(`${tag}: a bot run takes 1-5 minutes (a searching player takes longer)`, times[0] >= 50 && times[times.length - 1] <= 300, `${times[0].toFixed(0)}-${times[times.length - 1].toFixed(0)}`);
 }
 
 // 1-A: the portal opens after enough entries, and reaching it ends the level

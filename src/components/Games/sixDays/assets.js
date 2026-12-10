@@ -8,7 +8,9 @@ export function createAssets() {
     const geometries = [];
     const materials = [];
     const textures = [];
+    const hooks = [];
     return {
+        onDispose: (fn) => hooks.push(fn),
         track: (x) => (geometries.push(x), x),
         trackMaterial: (x) => (materials.push(x), x),
         trackTexture: (x) => (textures.push(x), x),
@@ -16,6 +18,8 @@ export function createAssets() {
             geometries.forEach((x) => x.dispose());
             materials.forEach((x) => x.dispose());
             textures.forEach((x) => x.dispose());
+            hooks.forEach((fn) => fn());
+            hooks.length = 0;
             geometries.length = 0;
             materials.length = 0;
             textures.length = 0;

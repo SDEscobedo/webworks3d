@@ -91,13 +91,17 @@ export function baseHeight(world, x, z) {
         }
         if (d > isl.r * 1.15) continue;
         const t = clamp01(1 - d / isl.r);
-        // volcano cone: concave flanks, a crater at the top
+        // volcano cone: concave flanks cut by radial gullies and ridges,
+        // lumpy lava flows, a crater at the top
         const ang = Math.atan2(z - isl.z, x - isl.x);
-        const gully = ridged(Math.cos(ang) * 2.2 + isl.seed, Math.sin(ang) * 2.2 + t * 2.6, isl.seed, 3);
-        const rough = fbm(x * 0.07, z * 0.07, isl.seed + 1, 4);
-        let cone = isl.h * Math.pow(t, 1.55) * (0.82 + 0.3 * rough) - gully * 3.2 * t * (1 - t) * 4;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const gully = ridged(ca * 3.1 + isl.seed, sa * 3.1 + t * 1.8, isl.seed, 4);
+        const rough = fbm(x * 0.06, z * 0.06, isl.seed + 1, 5);
+        const lumps = fbm(x * 0.025 + 3, z * 0.025, isl.seed + 2, 3);
+        let cone = isl.h * Math.pow(t, 1.45) * (0.78 + 0.32 * rough + 0.25 * (lumps - 0.5));
+        cone += isl.h * 0.13 * (gully - 0.45) * Math.sin(Math.PI * Math.min(1, t * 1.15));
         const cr = isl.crater;
-        if (t > 1 - cr) cone -= isl.h * 0.22 * smooth((t - (1 - cr)) / cr) * (1 - 0.3 * rough);
+        if (t > 1 - cr) cone -= isl.h * 0.24 * smooth((t - (1 - cr)) / cr) * (1 - 0.3 * rough);
         h = Math.max(h, cone - 4.2 + 4.2 * smooth(t * 3.2));
     }
     return h;

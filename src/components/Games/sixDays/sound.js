@@ -138,6 +138,15 @@ export function createSound() {
         debris() { noise({ dur: 0.25, peak: 0.07, freq: 500 }); },
         shelter() { tone({ type: 'sine', f0: 523, dur: 0.4, peak: 0.05 }); tone({ type: 'sine', f0: 784, dur: 0.5, peak: 0.04, delay: 0.12 }); },
         stage() { tone({ type: 'sine', f0: 660, dur: 0.6, peak: 0.05, attack: 0.02 }); tone({ type: 'sine', f0: 880, dur: 0.6, peak: 0.035, delay: 0.15 }); },
+        // ---- the craft missions (day 1) ----
+        shutter() { noise({ dur: 0.04, peak: 0.09, freq: 4000, type: 'highpass' }); noise({ dur: 0.05, peak: 0.06, freq: 2200, type: 'bandpass', delay: 0.07 }); },
+        focus() { tone({ type: 'sine', f0: 1320, dur: 0.05, peak: 0.025 }); },
+        sonar() { tone({ type: 'sine', f0: 1180, f1: 1040, dur: 0.7, peak: 0.06, attack: 0.005 }); tone({ type: 'sine', f0: 1180, f1: 1100, dur: 0.5, peak: 0.02, delay: 0.32 }); },
+        echo() { tone({ type: 'sine', f0: 990, dur: 0.18, peak: 0.025 }); },
+        disturb() { tone({ type: 'triangle', f0: 260, f1: 180, dur: 0.22, peak: 0.07 }); tone({ type: 'triangle', f0: 250, f1: 170, dur: 0.22, peak: 0.05, delay: 0.24 }); },
+        thunder() { noise({ dur: 0.9, peak: 0.12, freq: 300, attack: 0.01 }); noise({ dur: 0.12, peak: 0.08, freq: 2500, type: 'highpass' }); },
+        portal() { [440, 660, 880, 1320].forEach((f, i) => tone({ type: 'sine', f0: f, f1: f * 1.5, dur: 0.5, peak: 0.04, delay: i * 0.08 })); },
+        entry() { tone({ type: 'sine', f0: 784, dur: 0.3, peak: 0.045 }); tone({ type: 'sine', f0: 1175, dur: 0.4, peak: 0.035, delay: 0.1 }); },
         win() { [523, 659, 784, 1047].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.35, peak: 0.05, delay: i * 0.12 })); },
         lose() { [392, 330, 262].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.45, peak: 0.05, delay: i * 0.2 })); },
         get _debug() {

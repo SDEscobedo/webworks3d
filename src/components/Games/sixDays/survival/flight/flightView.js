@@ -1,0 +1,236 @@
+// Six Days, day 1: the scene of a craft mission (three.js). Builds the sky,
+// ocean, islands, life, craft and effects for a level from a "look" (see
+// view1a.js, view1b.js), drives the chase camera and the viewfinder, and
+// reports screen markers for the HUD.
+import * as THREE from 'three';
+import { lin, dotTexture, puffTexture, tileFbm, normalMapFrom, createParticles, makeEnvMap } from './gfx.js';
+import { createOcean, heightTexture, MAX_VENTS } from './ocean.js';
+import { createTerrain } from './terrainView.js';
+import { createSky } from './sky.js';
+import { createCraftModel } from './craftModel.js';
+import { createLife } from './life.js';
+import { createFx } from './fx.js';
+import { fwdX, fwdZ } from './craft.js';
+
+export function createFlightView(a, scene, camera, sim, renderer, look, quality, extra = {}) {
+    const world = sim.world;
+    const shared = {
+        uLamp: { value: new THREE.Vector4(0, 0, 0, 0) }, uLampDir: { value: new THREE.Vector3(0, -1, 0) },
+        uFlash: { value: new THREE.Vector4(0, 0, 0, 0) }, uFlashCol: { value: new THREE.Color(1, 1, 1) },
+        uWaterCol: { value: look.waterFog.clone() }, uAmbK: { value: look.lifeAmb }, uSunDirL: { value: look.sunDir.clone() }, uSunL: { value: look.lifeSun },
+        uTime: { value: 0 }, world, cam: new THREE.Vector3(),
+    };
+    // ---------- environment, light, fog ----------
+    const env = makeEnvMap(a, renderer, look.env);
+    renderer.toneMappingExposure = look.exposure || 1;
+    scene.environment = env;
+    scene.background = look.fogColor.clone();
+    scene.fog = new THREE.FogExp2(look.fogColor.clone(), look.fogDensity);
+    const hemi = new THREE.HemisphereLight(look.hemiSky, look.hemiGround, look.hemiK);
+    const key = new THREE.DirectionalLight(look.keyCol, look.keyK);
+    key.position.copy(look.sunDir).multiplyScalar(100);
+    scene.add(hemi, key, key.target);
+
+    // ---------- textures ----------
+    const dot = dotTexture(a);
+    const puff = puffTexture(a, 128, 11);
+    const waveH = tileFbm(256, 8, 5, 3);
+    const waterNormal = normalMapFrom(a, waveH, 256, 6);
+    const rockH = tileFbm(256, 16, 5, 9);
+    const rockNormal = normalMapFrom(a, rockH, 256, 9, true);
+    const heightTex = heightTexture(a, world);
+
+    // ---------- world ----------
+    const sky = createSky(a, look);
+    scene.add(sky.mesh);
+    const terrain = createTerrain(a, world, { sites: sim.sites.map((s) => ({ ...s, halo: s.where === 'shelf' ? lin(s.kind === 'chimney' ? 0x8a6a4a : 0x6a5a3a) : null })), rockNormal, shared, look });
+    scene.add(terrain.group);
+    const ocean = createOcean(a, { heightTex, normalTex: waterNormal, shared, look });
+    scene.add(ocean.group);
+    // life
+    const lives = new Map();
+    const sources = [];
+    sim.sites.forEach((s, i) => {
+        const l = createLife(a, s, shared);
+        scene.add(l.group);
+        lives.set(s.id, l);
+        if (l.emit.steam) sources.push({ kind: 'steam', ...l.emit.steam, rate: 5 });
+        if (l.emit.smoke) {
+            if (l.emit.smoke.y < 0) sources.push({ kind: 'smoke', ...l.emit.smoke, rate: l.emit.smoke.faint ? 2 : 5, color: 0x221c18 });
+            sources.push({ kind: 'steam', x: s.x, y: 0.4, z: s.z, r: 2.5, rate: look.surfaceSteam ? 4 : 1.5, alpha: 0.22 });
+        }
+        if (i < MAX_VENTS) ocean.setVent(i, s.x, s.z, s.r * 1.4, s.where === 'pool' ? 0 : look.ventGlow, lin(s.color));
+    });
+    for (const p of sim.plumes) if (p.bare) {
+        sources.push({ kind: 'smoke', x: p.x, y: p.y + 0.5, z: p.z, rate: 4, color: 0x1a1614 });
+        sources.push({ kind: 'steam', x: p.x, y: 0.4, z: p.z, r: 2.5, rate: 2.5, alpha: 0.28 });
+    }
+    // the biggest volcano smokes
+    const big = world.islands.reduce((m, i) => (i.h > m.h ? i : m), world.islands[0]);
+    if (look.ash) sources.push({ kind: 'ash', x: big.x, y: world.height(big.x, big.z) + 3, z: big.z, rate: 3 });
+    const lava = new THREE.PointLight(lin(0xff5a1a), 0, 70, 1.8);
+    lava.position.set(big.x, world.height(big.x, big.z) + 6, big.z);
+    scene.add(lava);
+
+    // ---------- particles ----------
+    const smoke = createParticles(a, puff, { max: Math.round(1600 * quality.particles) + 200, kind: 'alpha' });
+    const glow = createParticles(a, dot, { max: 700, kind: 'add' });
+    scene.add(smoke.points, glow.points);
+
+    // ---------- craft ----------
+    const craft = createCraftModel(a, { envMap: env });
+    scene.add(craft.group);
+    const shadowMat = a.trackMaterial(new THREE.MeshBasicMaterial({ map: dot, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false }));
+    const shadow = new THREE.Mesh(a.track(new THREE.PlaneGeometry(6, 6)), shadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.renderOrder = 3;
+    scene.add(shadow);
+
+    const fx = createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world, quality });
+    const lvl = extra.create ? extra.create({ a, scene, sim, shared, ocean, sky, smoke, glow, dot, puff, look, quality, sources, lives }) : null;
+
+    // ---------- camera ----------
+    const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+    const wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
+    let camInit = false, frameBlend = 0, shake = 0, fovBoost = 0;
+    const focus = new THREE.Vector3();
+    const nozzleW = [];
+    let trailAcc = 0;
+    const tmp = new THREE.Vector3();
+    const proj = new THREE.Vector3();
+    let baseFov = camera.fov;
+
+    function updateCamera(dt) {
+        const c = sim.craft;
+        const fx_ = fwdX(c.yaw), fz = fwdZ(c.yaw);
+        // chase: behind and above, looking ahead of the craft
+        const dist = 10.5 + c.speed * 0.12, h = 3.6 + Math.max(0, -c.vy) * 0.08;
+        wantPos.set(c.x - fx_ * dist, c.y + h, c.z - fz * dist);
+        wantLook.set(c.x + fx_ * 7, c.y + 0.6, c.z + fz * 7);
+        if (!camInit) { camPos.copy(wantPos); camLook.copy(wantLook); camInit = true; }
+        const k = 1 - Math.exp(-4.2 * dt), kl = 1 - Math.exp(-7 * dt);
+        camPos.lerp(wantPos, k);
+        camLook.lerp(wantLook, kl);
+        // viewfinder: from the craft's nose along the gimbal
+        frameBlend += ((c.framing ? 1 : 0) - frameBlend) * (1 - Math.exp(-10 * dt));
+        const cp = Math.cos(c.aimPitch), sp = Math.sin(c.aimPitch);
+        const vfPos = tmp.set(c.x + fx_ * 1.4, c.y + 0.55, c.z + fz * 1.4);
+        const p = camera.position, b = frameBlend;
+        p.copy(camPos).lerp(vfPos, b);
+        const look = new THREE.Vector3(vfPos.x + fx_ * cp * 20, vfPos.y + sp * 20, vfPos.z + fz * cp * 20);
+        const lk = camLook.clone().lerp(look, b);
+        // never below the ground
+        const g = world.height(p.x, p.z) + 1.2;
+        if (p.y < g) p.y = g;
+        if (shake > 0.001 && dt > 0) {
+            const s = shake * shake * 0.9;
+            p.x += (Math.random() - 0.5) * s; p.y += (Math.random() - 0.5) * s; p.z += (Math.random() - 0.5) * s;
+            shake = Math.max(0, shake - dt * 1.8);
+        }
+        camera.lookAt(lk);
+        // a touch wider when boosting, narrower in the viewfinder
+        fovBoost += ((c.boostT > 0 ? 8 : 0) - fovBoost) * (1 - Math.exp(-6 * dt));
+        camera.fov = baseFov + fovBoost - b * baseFov * 0.25;
+        camera.updateProjectionMatrix();
+        craft.group.visible = b < 0.55;
+        shared.cam.copy(p);
+    }
+
+    return {
+        focus,
+        get forward() { return new THREE.Vector3(fwdX(sim.craft.yaw), 0, fwdZ(sim.craft.yaw)); },
+        setBaseFov(f) { baseFov = f; },
+        showCraft(v) { craft.group.visible = v; },
+        shake(k) { shake = Math.min(1, shake + k); },
+        event(e) {
+            fx.event(e, sim);
+            if (lvl && lvl.event) lvl.event(e, sim);
+            if (e.type === 'impact') shake = Math.min(1, shake + 0.25 + e.near * 0.9);
+            if (e.type === 'shock') shake = Math.min(1, shake + 0.3 * e.k);
+            if (e.type === 'hurt' && e.why === 'lightning') shake = Math.min(1, shake + 0.5);
+            if (e.type === 'scrape') shake = Math.min(1, shake + 0.35);
+        },
+        update(_sim, dt, time) {
+            const c = sim.craft;
+            shared.uTime.value = time;
+            // craft pose
+            craft.group.position.set(c.x, c.y, c.z);
+            craft.group.rotation.y = -c.yaw;
+            craft.update(dt, { bank: c.bank, pitch: Math.max(-0.35, Math.min(0.35, c.vy * 0.035)), thrust: Math.min(1, c.speed / 22), boost: c.boostT > 0 ? 1 : 0, light: c.light, wet: c.wet });
+            craft.group.updateMatrixWorld(true);
+            focus.set(c.x, c.y, c.z);
+            // searchlight shared with the shaders
+            if (c.light) {
+                const sp = craft.spot;
+                sp.getWorldPosition(tmp);
+                const tgt = new THREE.Vector3(); sp.target.getWorldPosition(tgt);
+                shared.uLamp.value.set(tmp.x, tmp.y, tmp.z, 1);
+                shared.uLampDir.value.copy(tgt.sub(tmp).normalize());
+            } else shared.uLamp.value.w = Math.max(0, shared.uLamp.value.w - dt * 8);
+            // a soft shadow under the craft
+            const gy = Math.max(0.15, world.height(c.x, c.z) + 0.15);
+            shadow.position.set(c.x, gy, c.z);
+            const hgt = c.y - gy;
+            shadowMat.opacity = look.shadow * Math.max(0, 1 - hgt / 30);
+            shadow.scale.setScalar(1 + hgt * 0.03);
+            shadow.visible = hgt < 30;
+            // engine trail and water spray
+            trailAcc += dt;
+            if (trailAcc > 0.03 && !c.wet) {
+                trailAcc = 0;
+                craft.nozzlesWorld(nozzleW);
+                for (const n of nozzleW) glow.emit({ x: n.x, y: n.y, z: n.z, vx: -fwdX(c.yaw) * 3, vz: -fwdZ(c.yaw) * 3, life: 0.35 + (c.boostT > 0 ? 0.4 : 0), size: c.boostT > 0 ? 1.6 : 0.9, color: 0x7fe6ff, alpha: 0.7 });
+                if (c.y < 3.5 && c.speed > 4) smoke.emit({ x: c.x - fwdX(c.yaw) * 2.5, y: 0.3, z: c.z - fwdZ(c.yaw) * 2.5, vx: (Math.random() - 0.5) * 4, vz: (Math.random() - 0.5) * 4, vy: 2 + Math.random() * 3, life: 0.9, size: 1.4, grow: 1.6, color: 0xc8d0d4, alpha: 0.35 * (1 - c.y / 3.5), drag: 0.8, lift: -6 });
+            }
+            // life state (the clearing changes the colonies)
+            for (const s of sim.sites) {
+                const l = lives.get(s.id);
+                if (l) l.setState({ react: s.react, fate: s.fate, survives: s.survives, harm: s.harm || 0 });
+            }
+            updateCamera(dt);
+            // the camera's sensor gain: the viewfinder sees more than the eye
+            renderer.toneMappingExposure = (look.exposure || 1) * (1 + frameBlend * (look.vfGain ?? 0.9));
+            // under water: a dense teal fog
+            const under = camera.position.y < 0;
+            scene.fog.color.copy(under ? look.underFog : look.fogColor);
+            scene.fog.density = under ? 0.06 : look.fogDensity;
+            scene.background.copy(scene.fog.color);
+            sky.mesh.visible = !under;
+            sky.update(dt, time, camera.position);
+            ocean.update(dt, time, camera.position);
+            terrain.update(dt, time);
+            fx.update(dt, time, sim, camera.position, sources);
+            if (lvl && lvl.update) lvl.update(dt, time, camera);
+            smoke.update(dt); glow.update(dt);
+            const h = renderer.domElement.height;
+            smoke.setScale(h * 0.6); glow.setScale(h * 0.6);
+            lava.intensity = look.ash ? 1.1 + Math.sin(time * 2.3) * 0.25 + Math.sin(time * 5.1) * 0.15 : 0;
+        },
+        // HUD markers: screen positions of things worth flying to
+        markers(w, h) {
+            const out = [];
+            const add = (x, y, z, kind, color, label) => {
+                proj.set(x, y, z).project(camera);
+                const behind = proj.z > 1;
+                let sx = (proj.x * 0.5 + 0.5) * w, sy = (0.5 - proj.y * 0.5) * h;
+                if (behind) { sx = w - sx; sy = h - sy; }
+                const inside = !behind && sx > 20 && sx < w - 20 && sy > 20 && sy < h - 20;
+                if (!inside) { // clamp to the screen edge
+                    const cx = w / 2, cy = h / 2, dx = sx - cx, dy = sy - cy;
+                    const k = Math.min((w / 2 - 28) / Math.abs(dx || 1e-3), (h / 2 - 28) / Math.abs(dy || 1e-3));
+                    sx = cx + dx * k; sy = cy + dy * k;
+                }
+                const dist = Math.hypot(x - sim.craft.x, y - sim.craft.y, z - sim.craft.z);
+                out.push({ x: sx, y: sy, kind, color, label, edge: !inside, dist: Math.round(dist) });
+            };
+            for (const s of sim.sites) {
+                if (!(s.reveal > 0) && !(s.found && extra.alwaysMark)) continue;
+                const rec = sim.entry(s.id) || sim.entry(s.id + ':fate');
+                if (rec && rec.stars >= 3 && !extra.alwaysMark) continue;
+                add(s.x, s.y + 1, s.z, rec ? 'done' : 'site', s.color, s.title);
+            }
+            if (lvl && lvl.markers) lvl.markers(add);
+            return out;
+        },
+    };
+}

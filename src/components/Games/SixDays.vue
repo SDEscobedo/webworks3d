@@ -45,14 +45,22 @@
             <section v-if="intro" role="dialog" :aria-label="`Day ${intro.day}: ${intro.title}`" class="absolute z-30 left-2 right-2 bottom-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:w-[30rem] max-h-[calc(100%-1rem)] overflow-y-auto rounded border bg-slate-950/95 p-3 sm:p-4 text-[0.78rem] sm:text-sm leading-snug shadow-xl" :style="{ borderColor: intro.data.color }">
                 <button class="absolute top-1.5 right-2 text-slate-300 hover:text-white text-lg leading-none px-1" aria-label="Close" @click.stop="intro = null">&times;</button>
                 <p class="text-[0.65rem] font-mono tracking-widest" :style="{ color: intro.data.color }">DAY {{ intro.day }} &middot; GENESIS {{ intro.data.ref }}</p>
-                <h2 class="font-semibold text-white text-lg pr-6">{{ intro.title }}<span v-if="!intro.playable" class="ml-2 align-middle rounded border border-slate-500 px-1.5 py-0.5 text-[0.65rem] font-normal text-slate-300">coming soon</span></h2>
+                <h2 class="font-semibold text-white text-lg pr-6"><span v-if="intro.part" class="text-cyan-300">{{ intro.day }}-{{ intro.part }} </span>{{ intro.title }}<span v-if="!intro.playable" class="ml-2 align-middle rounded border border-slate-500 px-1.5 py-0.5 text-[0.65rem] font-normal text-slate-300">coming soon</span></h2>
                 <dl class="mt-1.5 grid grid-cols-[auto,1fr] gap-x-2 gap-y-1">
                     <dt class="lbl">Text</dt><dd>{{ intro.data.text }}</dd>
                     <dt class="lbl">Relevant</dt><dd>{{ intro.data.relevant }}</dd>
                     <dt class="lbl">Range</dt><dd>{{ intro.data.opening }}</dd>
                     <dt class="lbl">Closing crisis</dt><dd>{{ intro.data.crisis }}</dd>
                 </dl>
-                <p v-if="intro.playable" class="mt-2 text-cyan-100">
+                <template v-if="intro.kind === 'flight'">
+                    <p class="mt-2 text-cyan-100">
+                        <strong class="text-emerald-300">Part {{ intro.part }}: {{ intro.mission }}.</strong>
+                        You pilot a time-travel craft to this day's Earth and fill the Field Journal. One rule: <strong class="text-amber-200">observe, don't change history</strong>; disturbing life costs points.
+                    </p>
+                    <p v-if="!unlocked(intro)" class="mt-1 text-amber-300">Complete 1-A first to open this part.</p>
+                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: steer and speed. Buttons: climb / dive, camera (hold to frame, release to shoot), boost, sonar, lamp.' : 'W/S speed, A/D steer, E/Q climb/dive, hold Space to frame and release to shoot, Shift boost, C sonar, L lamp. Esc: pause.' }}</span>
+                </template>
+                <p v-else-if="intro.playable" class="mt-2 text-cyan-100">
                     <strong class="text-emerald-300">{{ intro.flourishLabel }}</strong> while conditions are good, then survive <strong class="text-red-300">{{ intro.crisisLabel }}</strong>.
                     <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: move. Button: act.' : 'WASD / arrows or hold the mouse: move. Space: act. Esc: pause.' }}</span>
                 </p>
@@ -63,7 +71,8 @@
                     <span class="text-slate-500 text-[0.68rem] sm:text-xs">{{ preprint.credit }}</span>
                 </p>
                 <div class="mt-3 flex items-center gap-2">
-                    <button v-if="intro.playable" class="ctl on big" @click.stop="begin(intro)">Begin</button>
+                    <button v-if="unlocked(intro)" class="ctl on big" @click.stop="begin(intro)">Begin</button>
+                    <button v-for="o in siblings(intro)" :key="o.id" class="ctl big" :class="unlocked(o) ? '' : 'opacity-60'" @click.stop="intro = o">{{ o.day }}-{{ o.part }}</button>
                     <button class="ctl big" @click.stop="intro = null">Map</button>
                     <span v-if="progress[intro.id]" class="ml-auto text-amber-300 text-lg" :aria-label="`Best: ${progress[intro.id].stars} stars`"><span v-for="i in 3" :key="i" :class="i <= progress[intro.id].stars ? '' : 'text-slate-600'">&#9733;</span></span>
                 </div>
@@ -96,13 +105,24 @@
 
             <!-- the levels: one per day -->
             <div v-if="mode === 'map'" class="mt-1.5 grid grid-cols-6 gap-1 sm:gap-1.5" role="list" aria-label="Levels">
-                <button v-for="lv in levels" :key="lv.id" role="listitem" class="tile" :class="[lv.playable ? '' : 'locked', intro && intro.id === lv.id ? 'sel' : '']" :style="{ '--c': lv.data.color }"
-                    :aria-label="`Day ${lv.day}: ${lv.title}${lv.playable ? '' : ', coming soon'}`" @click.stop="chooseLevel(lv)">
-                    <span class="font-semibold">Day {{ lv.day }}</span>
-                    <span class="hidden sm:block w-full truncate text-[0.68rem] opacity-90">{{ lv.title }}</span>
-                    <span v-if="lv.playable" class="text-[0.7rem] leading-none tracking-tight"><span v-for="i in 3" :key="i" :class="progress[lv.id] && i <= progress[lv.id].stars ? 'text-amber-300' : 'text-slate-600'">&#9733;</span></span>
-                    <span v-else class="text-[0.6rem] leading-none text-slate-400">soon</span>
-                </button>
+                <template v-for="d in dayTiles" :key="d.day">
+                    <div v-if="d.levels.length > 1" role="listitem" class="tile split" :style="{ '--c': d.levels[0].data.color }">
+                        <button v-for="lv in d.levels" :key="lv.id" class="half" :class="[unlocked(lv) ? '' : 'locked', intro && intro.id === lv.id ? 'sel' : '']"
+                            :aria-label="`Day ${lv.day}-${lv.part}: ${lv.title}${unlocked(lv) ? '' : ', locked'}`" @click.stop="chooseLevel(lv)">
+                            <span class="font-semibold leading-none">{{ lv.day }}-{{ lv.part }}</span>
+                            <span class="hidden sm:block w-full truncate text-[0.62rem] opacity-90">{{ lv.title }}</span>
+                            <span v-if="unlocked(lv)" class="text-[0.62rem] leading-none tracking-tighter"><span v-for="i in 3" :key="i" :class="progress[lv.id] && i <= progress[lv.id].stars ? 'text-amber-300' : 'text-slate-600'">&#9733;</span></span>
+                            <span v-else class="text-[0.6rem] leading-none" aria-hidden="true">&#128274;</span>
+                        </button>
+                    </div>
+                    <template v-else><button v-for="lv in d.levels" :key="lv.id" role="listitem" class="tile" :class="[lv.playable ? '' : 'locked', intro && intro.id === lv.id ? 'sel' : '']" :style="{ '--c': lv.data.color }"
+                        :aria-label="`Day ${lv.day}: ${lv.title}${lv.playable ? '' : ', coming soon'}`" @click.stop="chooseLevel(lv)">
+                        <span class="font-semibold">Day {{ lv.day }}</span>
+                        <span class="hidden sm:block w-full truncate text-[0.68rem] opacity-90">{{ lv.title }}</span>
+                        <span v-if="lv.playable" class="text-[0.7rem] leading-none tracking-tight"><span v-for="i in 3" :key="i" :class="progress[lv.id] && i <= progress[lv.id].stars ? 'text-amber-300' : 'text-slate-600'">&#9733;</span></span>
+                        <span v-else class="text-[0.6rem] leading-none text-slate-400">soon</span>
+                    </button></template>
+                </template>
             </div>
             <div v-else class="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <button class="ctl w-[4.6rem]" :class="hud.playing ? 'on' : ''" :aria-pressed="hud.playing" title="Play through time (Space)" @click.stop="call('togglePlay')">{{ hud.playing ? 'Pause' : (hud.u >= 1 ? 'Replay' : 'Play') }}</button>
@@ -152,7 +172,9 @@
         </div>
 
         <!-- a level being played -->
-        <level-play v-if="playing" :key="playKey" :level="playing" :sound="sound" :muted="muted"
+        <flight-play v-if="playing && playing.kind === 'flight'" :key="'f' + playKey" :level="playing" :sound="sound" :muted="muted"
+            @exit="exitLevel" @retry="playKey++" @next="nextLevel" @toggle-mute="toggleMute" />
+        <level-play v-else-if="playing" :key="playKey" :level="playing" :sound="sound" :muted="muted"
             @exit="exitLevel" @retry="playKey++" @next="nextLevel" @toggle-mute="toggleMute" />
     </div>
 </template>
@@ -162,14 +184,15 @@ import { markRaw } from 'vue';
 import { createGame } from './sixDays/game.js';
 import { createSound } from './sixDays/sound.js';
 import LevelPlay from './sixDays/LevelPlay.vue';
-import LEVELS, { levelById, loadProgress } from './sixDays/survival/levels.js';
+import FlightPlay from './sixDays/FlightPlay.vue';
+import LEVELS, { levelById, loadProgress, levelsOfDay, isUnlocked } from './sixDays/survival/levels.js';
 import { EPOCHS, EXTINCTIONS, DAYS, PREPRINT, TICKS, daySpans, uOf, formatShort } from './sixDays/timeline.js';
 
 const MINOR_TICKS = new Set([4e9, 2e9, 500e6, 200e6, 50e6, 20e6]);
 
 export default {
     name: "SixDays",
-    components: { LevelPlay },
+    components: { LevelPlay, FlightPlay },
     data() {
         return {
             mode: 'map', // 'map': the levels; 'explore': the free timeline
@@ -195,6 +218,7 @@ export default {
         this.spans = daySpans();
         LEVELS.forEach(markRaw); // static: never wrap them in proxies
         this.levels = LEVELS;
+        this.dayTiles = [1, 2, 3, 4, 5, 6].map((day) => ({ day, levels: levelsOfDay(day) }));
         this.ticks = TICKS.map((T) => ({ T, u: uOf(T), label: formatShort(T), minor: MINOR_TICKS.has(T) }));
     },
     computed: {
@@ -253,13 +277,21 @@ export default {
             if (this.game) this.game.stopPlay();
             if (this.mode === 'map') this.showDays = true;
         },
+        unlocked(lv) { return isUnlocked(lv, this.progress); },
+        siblings(lv) { return lv.part ? levelsOfDay(lv.day).filter((o) => o.id !== lv.id) : []; },
         bandClick(i) {
-            if (this.mode === 'map') this.chooseLevel(LEVELS[i]);
+            if (this.mode === 'map') {
+                // a day with parts opens its next part to play
+                const ls = levelsOfDay(i + 1);
+                this.chooseLevel(ls.filter((l) => this.unlocked(l)).pop() || ls[0]);
+            }
             else this.selectDay(i);
         },
         // map: the globe travels to the day's Earth, then its card opens
         chooseLevel(lv) {
             if (!lv || !this.game || this.playing) return;
+            // a sibling part of the open day: no need to fly again
+            if (this.intro && this.intro.day === lv.day && lv.part) { this.intro = lv; return; }
             this.intro = null;
             this.flying = lv;
             this.game.flyTo(uOf(lv.globeT), 1.4, () => {
@@ -269,7 +301,7 @@ export default {
             });
         },
         begin(lv) {
-            if (!lv.playable) return;
+            if (!this.unlocked(lv)) return;
             this.intro = null;
             this.playing = lv;
             this.playKey++;
@@ -326,7 +358,7 @@ export default {
             if (this.playing) return; // the level handles its keys
             if (/^Digit[1-6]$/.test(e.code)) { if (!e.repeat) this.bandClick(+e.code.slice(5) - 1); return; }
             if (e.code === 'KeyE') { if (!e.repeat) this.toggleMode(); return; }
-            if (this.mode === 'map' && e.code === 'Enter' && this.intro && this.intro.playable) { e.preventDefault(); this.begin(this.intro); return; }
+            if (this.mode === 'map' && e.code === 'Enter' && this.intro && this.unlocked(this.intro)) { e.preventDefault(); this.begin(this.intro); return; }
             const step = e.shiftKey ? 0.002 : 0.01;
             switch (e.code) {
                 case 'ArrowRight': case 'ArrowUp': e.preventDefault(); g.nudge(step); break;
@@ -391,6 +423,11 @@ export default {
     opacity: 0.45;
 }
 .track { touch-action: none; outline: none; }
+.tile.split { padding: 0; flex-direction: row; gap: 0; overflow: hidden; }
+.half { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; padding: 0.25rem 0.1rem; color: inherit; }
+.half + .half { border-left: 1px solid rgba(148, 163, 184, 0.35); }
+.half.sel { background: rgba(148, 163, 184, 0.25); }
+.half.locked { opacity: 0.55; }
 .tile {
     display: flex;
     flex-direction: column;
