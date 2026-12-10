@@ -259,7 +259,7 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
         for (const s of sources) {
             const d = Math.hypot(s.x - camPos.x, s.z - camPos.z);
             if (d > 220) continue;
-            const rate = (s.rate || 6) * step * Q * (d > 120 ? 0.4 : 1);
+            const rate = (s.rate ?? 6) * step * Q * (d > 120 ? 0.4 : 1);
             for (let k = 0; k < rate; k++) {
                 if (s.kind === 'steam') {
                     const an = Math.random() * 6.283, r = Math.random() * (s.r || 2);

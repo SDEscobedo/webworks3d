@@ -1,7 +1,7 @@
 // Checks the Six Days levels with their own logic
 // (src/components/Games/sixDays/survival), headless, at the game's fixed
-// time step. Day 1 (1-A "Dark Waters", 1-B "The Clearing") are craft
-// missions: see the flight checks below. For every creature level it checks that
+// time step. Day 1 (one level: "Dark Waters", the Great Clearing, "The
+// Clearing") is a craft mission: see the flight checks below. For every creature level it checks that
 //   - the phase machine runs flourish -> crisisWarning -> crisis -> outcome;
 //   - a run is deterministic for a seed (same outcome twice) and differs
 //     between seeds;
@@ -12,10 +12,11 @@
 //   - the action matters: the bot without it grows clearly less.
 // Plus the framework: star thresholds, progress storage, the level list,
 // the Field Journal.
-// Flight levels (day 1): the photo scoring function on fixed cases; mission
-// and phase progression; the portal opens after enough entries; hull, heat
-// and the penalty for disturbing life; the scripted bot finishes both levels
-// on every seed; an idle player fails; runs are deterministic for a seed.
+// Flight level (day 1): the photo scoring function on fixed cases; mission
+// and phase progression (dark -> the clearing, lived in place -> light ->
+// crisis -> Sun -> portal); hull, heat and the penalty for disturbing life;
+// the scripted bot finishes the day on every seed; an idle player fails;
+// runs are deterministic for a seed.
 //
 // Usage (Node 22+): node scripts/verify-six-days-levels.mjs [seeds=20]
 // Exits non-zero if any check fails.
@@ -32,7 +33,7 @@ const LEVELS = L.default;
 const craft = await load('flight/craft.js');
 const mission = await load('flight/mission.js');
 const D1A = await load('day1a.js');
-const D1B = await load('day1b.js');
+const D1 = await load('day1.js');
 const J = await load('journal.js');
 const SEEDS = Number(process.argv[2]) || 20;
 
@@ -49,14 +50,15 @@ ok('stars: survived, half = 2', core.starsFor(true, 0.5) === 2);
 ok('stars: survived, 0.85 = 3', core.starsFor(true, 0.85) === 3);
 const r1 = core.createRng(42), r2 = core.createRng(42);
 ok('rng deterministic', [0, 1, 2, 3, 4].every(() => r1() === r2()));
-ok('levels for days 1..6 in order, day 1 in two parts', LEVELS.map((l) => l.day).join() === '1,1,2,3,4,5,6' && LEVELS.every((l) => l.data && l.data.n === l.day));
-ok('1-A, 1-B and day 5 playable, the rest locked', LEVELS.filter((l) => l.playable).map((l) => l.id).join() === 'day1a,day1b,day5');
-ok('next after 1-A is 1-B, after 1-B day 5', L.nextPlayable('day1a')?.id === 'day1b' && L.nextPlayable('day1b')?.id === 'day5');
-ok('1-B locked until 1-A is done', !L.isUnlocked(L.levelById('day1b'), {}) && L.isUnlocked(L.levelById('day1b'), { day1a: { stars: 1 } }) && L.isUnlocked(L.levelById('day1a'), {}));
+ok('levels for days 1..6 in order, day 1 one level', LEVELS.map((l) => l.day).join() === '1,2,3,4,5,6' && LEVELS.every((l) => l.data && l.data.n === l.day));
+ok('day 1 and day 5 playable, the rest locked', LEVELS.filter((l) => l.playable).map((l) => l.id).join() === 'day1,day5');
+ok('next after day 1 is day 5', L.nextPlayable('day1')?.id === 'day5' && L.isUnlocked(L.levelById('day1'), {}));
 const mem = { s: {}, getItem(k) { return this.s[k] ?? null; }, setItem(k, v) { this.s[k] = v; } };
-L.recordOutcome('day1a', { stars: 2, score: 900 }, mem);
-const rec = L.recordOutcome('day1a', { stars: 1, score: 700 }, mem);
-ok('progress keeps best stars and score', rec.progress.day1a.stars === 2 && rec.progress.day1a.best === 900 && rec.progress.day1a.plays === 2 && !rec.newBest);
+L.recordOutcome('day1', { stars: 2, score: 900 }, mem);
+const rec = L.recordOutcome('day1', { stars: 1, score: 700 }, mem);
+ok('progress keeps best stars and score', rec.progress.day1.stars === 2 && rec.progress.day1.best === 900 && rec.progress.day1.plays === 2 && !rec.newBest);
+const old = { s: { 'webworks3d.sixDays.progress': JSON.stringify({ day1a: { stars: 3, best: 1, plays: 1 }, day1b: { stars: 2, best: 2, plays: 1 } }) }, getItem(k) { return this.s[k] ?? null; } };
+ok('progress: an old 1-B result counts for day 1', L.loadProgress(old).day1?.stars === 2);
 // the Field Journal keeps the best photo of each entry, skips 0-star shots
 J.addToJournal([{ id: 'a', level: 'day1a', stars: 2, q: 0.6 }, { id: 'b', level: 'day1a', stars: 0, q: 0.1 }], mem);
 const jr = J.addToJournal([{ id: 'a', level: 'day1a', stars: 1, q: 0.3 }, { id: 'c', level: 'day1b', stars: 3, q: 0.9 }], mem);
@@ -140,13 +142,13 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     let won = 0, three = 0, two = 0, idleLost = 0, disturbs = 0;
     const times = [];
     for (let s = 1; s <= SEEDS; s++) {
-        const r = run(lv, s, lv.bot);
+        const r = run(lv, s, lv.bot, 900);
         if (r.o.success) won++;
         if (r.o.stars >= 2) two++;
         if (r.o.stars === 3) three++;
         disturbs += r.o.disturbs;
         times.push(r.o.time);
-        const want = tag === 'day1a' ? 'explore>portal>outcome' : 'light>crisis>sun>outcome';
+        const want = 'explore>clearing>light>crisis>sun>portal>outcome';
         if (r.phases.join('>') !== want) ok(`${tag} seed ${s}: phases`, false, r.phases.join('>'));
         const idle = run(lv, s, IDLE_F);
         if (!idle.o.success && idle.o.stars === 0) idleLost++;
@@ -157,41 +159,58 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     ok(`${tag}: bot earns 2+ stars on most seeds`, two >= SEEDS * 0.7, `${two}/${SEEDS}`);
     ok(`${tag}: 3 stars reachable`, three >= 1);
     ok(`${tag}: idle player fails`, idleLost === SEEDS, `${idleLost}/${SEEDS}`);
-    ok(`${tag}: a bot run takes 1-5 minutes (a searching player takes longer)`, times[0] >= 50 && times[times.length - 1] <= 340, `${times[0].toFixed(0)}-${times[times.length - 1].toFixed(0)}`);
+    ok(`${tag}: a bot run takes 3-9 minutes (a searching player takes longer)`, times[0] >= 180 && times[times.length - 1] <= 540, `${times[0].toFixed(0)}-${times[times.length - 1].toFixed(0)}`);
 }
 
-// 1-A: the portal opens after enough entries, and reaching it ends the level
+// day 1: enough vent photos start the Great Clearing, lived in place: same
+// craft, same flight, the light rises over DAY1.clearTime; then the light
+// part; the Sun photo opens the portal, and reaching it ends the day
 {
-    const sim = D1A.createDay1ASim(3);
-    let portalAt = -1;
-    for (let i = 0; i < 400 * 60 && sim.phase !== 'outcome'; i++) {
-        sim.step(D1A.day1ABot(sim), core.FIXED_DT);
-        if (sim.phase === 'portal' && portalAt < 0) portalAt = sim.entries.length;
+    const sim = D1.createDay1Sim(3);
+    let clearAt = -1, pos = null, sunEntries = -1;
+    const dawns = [];
+    for (let i = 0; i < 900 * 60 && sim.phase !== 'outcome'; i++) {
+        const before = sim.phase, c = sim.craft, p0 = [c.x, c.y, c.z];
+        sim.step(D1.day1Bot(sim), core.FIXED_DT);
+        if (sim.phase === 'clearing' && before === 'explore') { clearAt = sim.entries.length; pos = { p0, p1: [c.x, c.y, c.z] }; }
+        if (sim.phase === 'clearing') dawns.push(sim.dawn);
+        if (sim.phase === 'portal' && sunEntries < 0) sunEntries = sim.entries.filter((e) => e.id === 'sun').length;
         sim.drainEvents();
     }
-    ok('1-A: portal opens at the required entries', portalAt === D1A.DAY1A.need, String(portalAt));
-    ok('1-A: success ends at the portal', sim.outcome.success && Math.hypot(sim.craft.x - sim.portal.x, sim.craft.y - sim.portal.y, sim.craft.z - sim.portal.z) < D1A.DAY1A.portalRadius + 1);
-    ok('1-A: 8 kinds of life placed', sim.sites.length === 8 && sim.sites.every((s) => s.caption && s.title));
+    ok('day 1: the clearing starts at the required vent entries', clearAt === D1A.DAY1A.need, String(clearAt));
+    ok('day 1: the clearing keeps the craft where it is (no level change)', pos && Math.hypot(pos.p1[0] - pos.p0[0], pos.p1[1] - pos.p0[1], pos.p1[2] - pos.p0[2]) < 1);
+    ok('day 1: the clearing lasts tens of seconds, dawn rising smoothly 0 -> 1', Math.abs(dawns.length * core.FIXED_DT - D1.DAY1.clearTime) < 0.5 && D1.DAY1.clearTime >= 20 && dawns.every((d, i) => i === 0 || (d >= dawns[i - 1] && d - dawns[i - 1] < 0.01)), `${(dawns.length * core.FIXED_DT).toFixed(1)} s`);
+    ok('day 1: the Sun photo opens the portal', sunEntries === 1);
+    ok('day 1: success ends at the portal', sim.outcome.success && Math.hypot(sim.craft.x - sim.portal.x, sim.craft.y - sim.portal.y, sim.craft.z - sim.portal.z) < D1.DAY1.portalRadius + 1);
+    ok('day 1: 8 kinds of vent life and 6 colonies placed', sim.allSites.filter((s) => s.set === 'vent').length === 8 && sim.colonies.length === 6 && sim.allSites.every((s) => s.title && s.hint));
+}
+// a day-1 sim moved on to the light part (the clearing run idle, hazards off)
+function litSim(seed) {
+    const sim = D1.createDay1Sim(seed);
+    sim.tutorial = null;
+    sim.startClearing();
+    for (let i = 0; i < (D1.DAY1.clearTime + 0.5) * 60; i++) { sim.debrisCd = 1e9; sim.strikeCd = 1e9; sim.step(IDLE_F(), core.FIXED_DT); sim.drainEvents(); }
+    return sim;
 }
 // 1-A: flying into a colony costs points; the boost wake too
 {
-    const sim = D1A.createDay1ASim(4);
+    const sim = D1.createDay1Sim(4);
     const s = sim.sites[0], c = sim.craft;
     c.x = s.x; c.z = s.z; c.y = s.y + 1.3; c.speed = 0;
     sim.step(IDLE_F(), core.FIXED_DT);
     const ev = sim.drainEvents();
     ok('1-A: touching a colony is a disturbance', sim.disturbs === 1 && sim.penalty === mission.HAZ.disturbPenalty && ev.some((e) => e.type === 'disturb'));
-    const sim2 = D1A.createDay1ASim(4), s2 = sim2.sites[0], c2 = sim2.craft;
+    const sim2 = D1.createDay1Sim(4), s2 = sim2.sites[0], c2 = sim2.craft;
     c2.x = s2.x + s2.r + 4; c2.z = s2.z; c2.y = s2.y + 5;
     sim2.step({ ...IDLE_F(), boost: true }, core.FIXED_DT);
     ok('1-A: boost wake over a colony is a disturbance', sim2.disturbs === 1);
     // same run with and without disturbances: the score drops
-    const sc = (k) => { const q = D1A.createDay1ASim(5); q.penalty = k * mission.HAZ.disturbPenalty; q.disturbs = k; q.entries.push({ id: 'x', q: 0.8, stars: 3 }); return mission.missionScore(q, true); };
+    const sc = (k) => { const q = D1.createDay1Sim(5); q.penalty = k * mission.HAZ.disturbPenalty; q.disturbs = k; q.entries.push({ id: 'x', q: 0.8, stars: 3 }); return mission.missionScore(q, true); };
     ok('1-A: disturbing life lowers the score', sc(2) < sc(0));
 }
 // hull: an impact at the craft hurts; a hull at zero ends the level
 {
-    const sim = D1A.createDay1ASim(6), c = sim.craft;
+    const sim = D1.createDay1Sim(6), c = sim.craft;
     sim.debris.push({ id: 99, x: c.x, y: Math.max(0, sim.world.height(c.x, c.z)), z: c.z, r: 15, t: 0, warn: 0.01 });
     c.y = sim.debris[0].y + 2; c.speed = 0;
     sim.step(IDLE_F(), core.FIXED_DT);
@@ -208,7 +227,9 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
 }
 // 1-B: heat rises in sun, falls in shade and water; overheating hurts
 {
-    const sim = D1B.createDay1BSim(2), c = sim.craft;
+    const sim = litSim(2), c = sim.craft;
+    ok('1-B: the light part follows the clearing, with the heat meter', sim.phase === 'light' && sim.dawn === 1 && sim.heat != null);
+    sim.heat = 0;
     sim.clouds.forEach((k) => { k.x = 5000; k.r0 = 1; });
     c.y = 20;
     for (let i = 0; i < 600; i++) { c.y = 20; sim.step(IDLE_F(), core.FIXED_DT); }
@@ -224,21 +245,21 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     for (let i = 0; i < 120; i++) { c.y = 20; sim.step(IDLE_F(), core.FIXED_DT); }
     ok('1-B: overheating hurts the hull', sim.hull < h0);
 }
-// 1-B: the crisis records survivors and lost colonies, and the Sun ends it
+// 1-B: the crisis records survivors and lost colonies; the Sun, then the portal
 {
-    const r = run(L.levelById('day1b'), 3, D1B.day1BBot);
+    const r = run(L.levelById('day1'), 3, D1.day1Bot, 900);
     const tags = new Set(r.sim.entries.map((e) => e.tag));
     ok('1-B: journal has survivors and lost colonies', tags.has('survivor') && tags.has('lost') && tags.has('reacting to light'));
-    ok('1-B: the Sun photo ends the level', r.o.success && r.sim.entries.some((e) => e.id === 'sun') && r.counts.sunPhoto === 1);
-    ok('1-B: captions say hypothesis', r.sim.entries.every((e) => /hypothesis/.test(e.caption)));
-    const sim = D1B.createDay1BSim(3);
+    ok('1-B: the Sun photo, then the portal, ends the level', r.o.success && r.sim.entries.some((e) => e.id === 'sun') && r.counts.sunPhoto === 1 && r.counts.portal === 1);
+    ok('1-B: captions of the light part say hypothesis', r.sim.entries.filter((e) => e.level === 'day1b').every((e) => /hypothesis/.test(e.caption)));
+    const sim = litSim(3);
     ok('1-B: the Sun is not a subject before the climb', sim.phase === 'light' && !sim.sites.some((s) => s.id === 'sun'));
 }
 
 // 3D flight: pitch climbs and dives; altitude changes clearly with each input
 {
     const fly = (inp, secs, setup) => {
-        const sim = D1A.createDay1ASim(7), c = sim.craft;
+        const sim = D1.createDay1Sim(7), c = sim.craft;
         sim.tutorial = null; sim.debrisCd = 1e9; sim.strikeCd = 1e9;
         c.x = 0; c.z = 0; c.y = 30; c.yaw = 0;
         if (setup) setup(sim);
@@ -278,7 +299,7 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     }
     {
         // after a full climb is released: level nose and zero vertical speed within about 1 s
-        const sim = D1A.createDay1ASim(7), c = sim.craft;
+        const sim = D1.createDay1Sim(7), c = sim.craft;
         sim.tutorial = null; sim.debrisCd = 1e9; sim.strikeCd = 1e9; c.y = 30;
         for (let i = 0; i < 90; i++) { sim.step({ ...IDLE_F(), pitch: 1 }, core.FIXED_DT); sim.drainEvents(); }
         for (let i = 0; i < 66; i++) { sim.step(IDLE_F(), core.FIXED_DT); sim.drainEvents(); }
@@ -290,7 +311,7 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
 }
 // terrain: a glancing touch scrapes (damage, bounce); flying head-on into a volcano is a crash
 {
-    const sim = D1A.createDay1ASim(8), c = sim.craft, w = sim.world;
+    const sim = D1.createDay1Sim(8), c = sim.craft, w = sim.world;
     sim.tutorial = null; sim.debrisCd = 1e9; sim.strikeCd = 1e9;
     const isl = w.islands.reduce((m, q) => q.r > m.r ? q : m);
     // head-on: low, fast, straight at the volcano
@@ -303,7 +324,7 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     for (let i = 0; i < 4 * 60; i++) { sim.step(IDLE_F(), core.FIXED_DT); sim.drainEvents(); }
     ok('terrain: a new craft rewarps in above the ground, full hull, with grace', !sim.dead && sim.hull === 1 && c.y > w.height(c.x, c.z) + 5 && c.safeT > 0 && sim.phase !== 'outcome');
     // flying into the slope at cruise speed is a crash too
-    const cr = D1A.createDay1ASim(8), cc = cr.craft;
+    const cr = D1.createDay1Sim(8), cc = cr.craft;
     cr.tutorial = null; cr.debrisCd = 1e9; cr.strikeCd = 1e9;
     cc.x = isl.x + isl.r * 1.3; cc.z = isl.z; cc.y = 10; cc.yaw = Math.atan2(isl.x - cc.x, -(isl.z - cc.z)); cc.speed = 11;
     const cev = [];
@@ -311,7 +332,7 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     ok('terrain: flying into a volcano slope at cruise speed is a crash', !!cr.dead);
     ok('terrain: the craft never ends inside the ground', c.y >= w.height(c.x, c.z));
     // glancing: a slow, shallow descent onto a slope
-    const g = D1A.createDay1ASim(8), gc = g.craft;
+    const g = D1.createDay1Sim(8), gc = g.craft;
     g.tutorial = null; g.debrisCd = 1e9; g.strikeCd = 1e9;
     gc.x = isl.x + isl.r * 0.5; gc.z = isl.z; gc.yaw = 0; // along the slope's contour
     gc.y = w.height(gc.x, gc.z) + 3; gc.speed = 7;
@@ -320,7 +341,7 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     ok('terrain: a glancing touch scrapes and hurts a little, no crash', gev.some((e) => e.type === 'scrape') && !gev.some((e) => e.type === 'crash') && g.hull < 1 && g.hull > 0.6, `hull ${g.hull.toFixed(2)}`);
     ok('terrain: after scraping the craft is above the ground', gc.y >= w.height(gc.x, gc.z));
     // three wrecks lose the craft
-    const k = D1A.createDay1ASim(8);
+    const k = D1.createDay1Sim(8);
     for (let i = 0; i < 3; i++) {
         const q = k.craft; q.safeT = 0; q.x = isl.x + isl.r * 0.3; q.z = isl.z; q.y = w.height(q.x, q.z) + 1.6; q.pitch = -0.85; q.yaw = -Math.PI / 2; q.speed = 26;
         k.step({ ...IDLE_F(), pitch: -1, my: 1 }, core.FIXED_DT); k.drainEvents();
@@ -330,25 +351,24 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
 }
 // guidance: guided start near a vent, sonar scan, hints for the journal
 {
-    const sim = D1A.createDay1ASim(10), c = sim.craft;
+    const sim = D1.createDay1Sim(10), c = sim.craft;
     const t = sim.tutorial;
     ok('guide: the level starts with the guided steps', t && t.id === 'fly');
     ok('guide: the first vent is near the start and ahead', t && Math.hypot(t.site.x - c.x, t.site.z - c.z) < 100 && Math.abs(craft.viewOf(c, t.site).off) < 0.1);
     ok('guide: every site has a place hint', sim.sites.every((s) => /(north|south|east|west)/.test(s.hint)));
     sim.step({ ...IDLE_F(), sonar: true }, core.FIXED_DT);
     ok('guide: a sonar ping starts the direction scan', sim.scanT > craft.CRAFT.scanTime - 0.1);
-    const b = D1B.createDay1BSim(10);
-    ok('guide: 1-B also starts guided, with hints', b.tutorial && b.sites.every((s) => s.hint));
+    ok('guide: the colonies have place hints too', sim.colonies.every((s) => /shore of/.test(s.hint)));
     // the bot passes through every step
-    const r = run(L.levelById('day1a'), 10, D1A.day1ABot);
+    const r = run(L.levelById('day1'), 10, D1.day1Bot, 900);
     ok('guide: the steps complete in a normal run', r.counts.tutorial >= 4, String(r.counts.tutorial));
 }
 
 // the mission counter, improved vs duplicate photos, and why a shot failed
 {
-    const sim = D1A.createDay1ASim(11);
+    const sim = D1.createDay1Sim(11);
     let o = sim.objective();
-    ok('counter: 1-A starts at 0 / 6 photos for the portal, 0 / 8 in the journal', o.state === 'collect' && o.have === 0 && o.need === D1A.DAY1A.need && o.total === 0 && o.of === 8 && o.slots.length === 0);
+    ok('counter: day 1 starts at 0 / 6 vent photos, 0 / 21 in the journal', o.state === 'collect' && o.have === 0 && o.need === D1A.DAY1A.need && o.total === 0 && o.of === 21 && o.slots.length === 0);
     const ev = [];
     const s0 = sim.sites[0];
     sim.record({ id: s0.id, title: s0.title, color: s0.color, level: 'day1a' }, { q: 0.5, stars: 2 });
@@ -360,13 +380,15 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     ok('photos: a sharper photo improves the entry', !ev[2].isNew && ev[2].better && ev[2].had === 2 && sim.entry(s0.id).stars === 3);
     o = sim.objective();
     ok('counter: one slot filled with the species colour and stars', o.have === 1 && o.slots[0].color === s0.color && o.slots[0].stars === 3 && o.total === 1);
-    // a normal run: the counter reaches the need, then shows the portal
-    const r = run(L.levelById('day1a'), 11, D1A.day1ABot);
-    ok('counter: 1-A ends in the portal state', r.sim.objective().state === 'portal' && r.sim.objective().have === D1A.DAY1A.need);
-    const b = D1B.createDay1BSim(11);
-    ok('counter: 1-B spells out the current objective', /reacting to the light/.test(b.objective().title) && b.objective().need === 5);
-    const rb = run(L.levelById('day1b'), 11, D1B.day1BBot);
-    ok('counter: 1-B ends on the Sun objective, done', rb.sim.objective().state === 'sun' && rb.sim.objective().have === 1);
+    // a normal run ends on the portal; the clearing and the light part say what is going on
+    const r = run(L.levelById('day1'), 11, D1.day1Bot, 900);
+    ok('counter: day 1 ends in the portal state', r.sim.objective().state === 'portal');
+    const cl = D1.createDay1Sim(11);
+    for (const v of cl.sites.slice(0, D1A.DAY1A.need)) cl.record({ id: v.id, title: v.title, color: v.color, level: 'day1a' }, { q: 0.6, stars: 2 });
+    cl.startClearing();
+    ok('counter: in the clearing it says so, with the vent photos full', cl.phase === 'clearing' && /Clearing/.test(cl.objective().title) && cl.objective().have === D1A.DAY1A.need);
+    const b = litSim(11);
+    ok('counter: the light part spells out the current objective', /reacting to the light/.test(b.objective().title) && b.objective().need === 5);
     // why a shot failed
     const c = sim.craft;
     ok('why: nothing in frame', mission.shotWhy(null, { stars: 0 }, c) === 'empty');

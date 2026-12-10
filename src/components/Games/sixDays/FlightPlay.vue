@@ -37,7 +37,7 @@
 
         <!-- panel: level, mission, meters -->
         <div class="absolute top-2 left-2 z-10 pointer-events-none w-[min(17.5rem,calc(100%-7.5rem))] rounded bg-slate-950/60 px-2 py-1.5">
-            <p class="text-[0.62rem] sm:text-xs font-mono tracking-widest text-cyan-200/90">DAY 1-{{ level.part }} &middot; {{ level.title.toUpperCase() }}</p>
+            <p class="text-[0.62rem] sm:text-xs font-mono tracking-widest text-cyan-200/90">DAY {{ level.day }} &middot; {{ actTitle.toUpperCase() }}</p>
             <p class="text-xs sm:text-sm font-semibold leading-tight" :class="phaseClass">{{ phaseLabel }}</p>
             <div class="meter mt-1"><span class="lbl">Hull</span><div class="bar"><div class="fill" :style="{ width: pct(hud.hull), background: hullColor }"></div></div></div>
             <div class="meter mt-1"><span class="lbl">Energy</span><div class="bar"><div class="fill bg-cyan-400" :style="{ width: pct(hud.energy) }"></div></div></div>
@@ -46,7 +46,7 @@
             <div v-if="hud.signal" class="meter mt-1"><span class="lbl">Life<span v-if="hud.signal.warmer" class="text-amber-300"> warmer</span><span v-else-if="hud.signal.colder" class="text-sky-300"> colder</span></span><div class="bar"><div class="fill signal" :style="{ width: pct(hud.signal.k) }"></div></div></div>
             <p class="mt-1 text-[0.68rem] sm:text-xs font-mono text-slate-200">
                 <span title="Crafts left">Crafts <span v-for="i in (hud.maxCrafts || 3)" :key="i" :class="i <= hud.crafts ? 'text-cyan-300' : 'text-slate-600'">&#9650;</span></span> &middot;
-                Journal {{ hud.entries }}<span v-if="hud.species">/{{ hud.species }}</span><span v-if="hud.remaining > 0" class="text-slate-400"> &middot; {{ hud.remaining }} more for the portal</span>
+                Journal {{ hud.entries }}<span v-if="hud.species">/{{ hud.species }}</span><span v-if="hud.remaining > 0" class="text-slate-400"> &middot; {{ hud.remaining }} more to go</span>
                 <span v-if="hud.heat != null" class="ml-1" :class="hud.wet ? 'text-cyan-300' : hud.shade ? 'text-emerald-300' : 'text-amber-300'">&middot; {{ hud.wet ? 'cooling in water' : hud.shade ? 'in shade' : 'in sun' }}</span>
             </p>
         </div>
@@ -157,7 +157,7 @@
         <div v-if="paused && !outcome" class="absolute inset-0 z-30 flex items-center justify-center bg-black/60" role="dialog" aria-label="Paused">
             <div v-if="!showJournal" class="card w-[min(20rem,90%)] text-center">
                 <h2 class="text-lg font-semibold text-white">Paused</h2>
-                <p class="mt-1 text-xs text-slate-400">Day 1-{{ level.part }} &middot; {{ level.title }}</p>
+                <p class="mt-1 text-xs text-slate-400">Day {{ level.day }} &middot; {{ level.title }}</p>
                 <div class="mt-3 flex flex-col gap-2">
                     <button class="btn primary" @click.stop="resume">Resume</button>
                     <button class="btn" @click.stop="showJournal = true">Field Journal</button>
@@ -176,7 +176,7 @@
         <div v-if="outcome" class="absolute inset-0 z-30 flex items-center justify-center bg-black/55 p-2" role="dialog" aria-label="Outcome">
             <div class="card w-[min(30rem,96%)] max-h-full overflow-y-auto">
                 <div class="text-center">
-                    <p class="text-[0.65rem] font-mono tracking-widest text-cyan-200/90">DAY 1-{{ level.part }} &middot; {{ level.title.toUpperCase() }}</p>
+                    <p class="text-[0.65rem] font-mono tracking-widest text-cyan-200/90">DAY {{ level.day }} &middot; {{ level.title.toUpperCase() }}</p>
                     <h2 class="text-xl font-semibold" :class="outcome.success ? 'text-emerald-300' : 'text-red-300'">{{ outcome.success ? 'Mission complete' : 'Mission failed' }}</h2>
                     <p class="mt-1 text-sm text-slate-300">{{ hud.caption }}</p>
                     <p class="mt-1 text-3xl tracking-wider" :aria-label="`${outcome.stars} of 3 stars`"><span v-for="i in 3" :key="i" :class="i <= outcome.stars ? 'text-amber-300' : 'text-slate-600'">&#9733;</span></p>
@@ -226,9 +226,11 @@ export default {
     computed: {
         phaseLabel() {
             const p = this.hud.phase;
-            return { explore: 'Find and photograph vent life', portal: 'Reach the time portal', light: 'Life meets the light', crisis: 'Adaptation crisis (hypothesis)', sun: 'Climb to the Sun' }[p] || (this.outcome ? (this.outcome.success ? 'Complete' : 'Failed') : '');
+            return { explore: 'Find and photograph vent life', clearing: 'The Great Clearing', portal: 'Reach the time portal', light: 'Life meets the light', crisis: 'Adaptation crisis (hypothesis)', sun: 'Climb to the Sun' }[p] || (this.outcome ? (this.outcome.success ? 'Complete' : 'Failed') : '');
         },
-        phaseClass() { return { portal: 'text-cyan-200', crisis: 'text-red-300', sun: 'text-amber-200' }[this.hud.phase] || 'text-emerald-200'; },
+        // the part of the day the player is in
+        actTitle() { return { explore: 'Dark Waters', clearing: 'The Great Clearing', light: 'The Clearing', crisis: 'The Clearing', sun: 'The Clearing', portal: 'The Clearing' }[this.hud.phase] || this.level.title; },
+        phaseClass() { return { clearing: 'text-amber-200', portal: 'text-cyan-200', crisis: 'text-red-300', sun: 'text-amber-200' }[this.hud.phase] || 'text-emerald-200'; },
         hullColor() { const v = this.hud.hull; return v > 0.5 ? '#34d399' : v > 0.25 ? '#fbbf24' : '#f87171'; },
         heatColor() { const v = this.hud.heat; return v > 0.8 ? '#f87171' : v > 0.5 ? '#fb923c' : '#fde68a'; },
         next() { return nextPlayable(this.level.id); },
@@ -274,7 +276,7 @@ export default {
             if (!ph) return '';
             if (ph.id === 'sun') return 'THE SUN, FIRST LIGHT';
             if (ph.kind === 'better') return 'BETTER PHOTO';
-            return this.level.id === 'day1a' ? 'NEW SPECIES RECORDED' : 'NEW JOURNAL RECORD';
+            return ph.tag === 'stylized' ? 'NEW SPECIES RECORDED' : 'NEW JOURNAL RECORD';
         },
         failText() {
             const ph = this.photo;
@@ -302,7 +304,7 @@ export default {
         starHint() {
             if (!this.outcome) return '';
             if (!this.outcome.success) return 'Keep the hull up: watch the warning glows and markers.';
-            if (this.outcome.stars < 3) return this.level.id === 'day1a' ? 'More stars: more entries with sharp, close, centred photos (all 8 with care for 3).' : 'More stars: more entries and sharper photos, hull above half, no disturbance.';
+            if (this.outcome.stars < 3) return 'More stars: more journal entries with sharp, close, centred photos; for 3, keep the hull up and disturb nothing.';
             return 'A complete, careful record.';
         },
     },
@@ -344,7 +346,7 @@ export default {
                 this.joy = { x: 0, y: 0 };
                 for (const k in this.btn) this.btn[k] = false;
                 this.runEntries = this.runner.sim.entries.map((e) => ({ ...e }));
-                this.hints = this.runner.sim.sites.filter((q) => q.hint).map((q) => ({ id: q.id, level: this.level.id, title: q.title, hint: q.hint, color: q.color }));
+                this.hints = (this.runner.sim.allSites || this.runner.sim.sites).filter((q) => q.hint).map((q) => ({ id: q.id, level: q.level || this.level.id, title: q.title, hint: q.hint, color: q.color }));
                 this.journalEntries = Object.values(loadJournal().entries);
             }
         },

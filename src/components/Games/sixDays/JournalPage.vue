@@ -24,7 +24,7 @@
                 </li>
             </ul>
         </div>
-        <p class="mt-1.5 text-[0.62rem] text-slate-500">Scenes are stylized. Captions describe such life as it is known today; 1-B shows the preprint's hypothesis.</p>
+        <p class="mt-1.5 text-[0.62rem] text-slate-500">Scenes are stylized. Captions describe such life as it is known today; The Clearing shows the preprint's hypothesis.</p>
     </section>
 </template>
 
@@ -47,7 +47,7 @@ export default {
         },
         groups() {
             const g = (level, label, of) => ({ level, label, of, items: this.merged.filter((e) => e.level === level).sort((a, b) => (a.time || 0) - (b.time || 0)) });
-            return [g('day1a', '1-A Dark Waters', 8), g('day1b', '1-B The Clearing', 13)];
+            return [g('day1a', 'Dark Waters', 8), g('day1b', 'The Clearing', 13)];
         },
     },
     methods: {

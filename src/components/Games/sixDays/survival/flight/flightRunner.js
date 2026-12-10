@@ -10,10 +10,9 @@ import * as THREE from 'three';
 import { FIXED_DT } from '../core.js';
 import { createAssets } from '../../assets.js';
 import { evaluateShot, viewOf, CRAFT } from './craft.js';
-import { createDay1AView } from './view1a.js';
-import { createDay1BView } from './view1b.js';
+import { createDay1View } from './view1.js';
 
-const VIEWS = { day1a: createDay1AView, day1b: createDay1BView };
+const VIEWS = { day1: createDay1View };
 const HUD_INTERVAL = 0.08;
 // keys -> [turn, pitch]; throttle is a lever (R/F, mouse wheel)
 const AXES = {
@@ -261,7 +260,7 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
     function frame(now) {
         rafId = requestAnimationFrame(frame);
         const ms = now - last;
-        const dt = Math.min(ms / 1000, 0.1);
+        const dt = Math.max(0, Math.min(ms / 1000, 0.1)); // the first rAF time may precede start()
         last = now;
         update(dt);
         renderer.render(scene, camera);

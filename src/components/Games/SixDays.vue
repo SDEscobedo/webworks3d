@@ -54,7 +54,7 @@
                 </dl>
                 <template v-if="intro.kind === 'flight'">
                     <p class="mt-2 text-cyan-100">
-                        <strong class="text-emerald-300">Part {{ intro.part }}: {{ intro.mission }}.</strong>
+                        <strong class="text-emerald-300"><template v-if="intro.part">Part {{ intro.part }}: </template>{{ intro.mission }}.</strong>
                         You pilot a time-travel craft to this day's Earth and fill the Field Journal. One rule: <strong class="text-amber-200">observe, don't change history</strong>; disturbing life costs points.
                     </p>
                     <p v-if="!unlocked(intro)" class="mt-1 text-amber-300">Complete 1-A first to open this part.</p>

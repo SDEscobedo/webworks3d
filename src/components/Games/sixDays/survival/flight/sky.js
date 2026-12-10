@@ -1,6 +1,9 @@
 // Six Days, day 1: the sky dome (three.js). Layered haze clouds drifting
 // overhead, a horizon glow, distant impact glows, lightning flashes, and in
-// the clearing a sun disk with bright breaks in the cloud.
+// the clearing a sun disk with bright breaks in the cloud. After the
+// clearing the Archean sky is a thin organic haze: a wide warm halo around
+// a soft sun disc, and a horizon that melts into the haze (uBand).
+// All look values are uniforms, so the view can blend them live.
 import * as THREE from 'three';
 import { NOISE_GLSL, lin } from './gfx.js';
 
@@ -12,6 +15,8 @@ export function createSky(a, look) {
         uCloud: { value: look.cloud.clone() }, uCloudLit: { value: look.cloudLit.clone() },
         uCover: { value: look.cover }, uSunDir: { value: look.sunDir.clone() }, uSunCol: { value: look.sunCol.clone() }, uSunDisk: { value: look.sunDisk },
         uFlash: { value: new THREE.Vector4(0, 1, 0, 0) }, uGlows: { value: glows }, uGlowCol: { value: lin(0xff6a20) },
+        uHalo: { value: look.halo ?? 0 }, uDiskCol: { value: (look.diskCol || look.sunCol).clone() },
+        uFogCol: { value: look.fogColor.clone() }, uBand: { value: look.band ?? 0 },
     };
     const mat = a.trackMaterial(new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false, uniforms: u,
@@ -24,8 +29,8 @@ export function createSky(a, look) {
             }`,
         fragmentShader: /* glsl */ `
             varying vec3 vDir;
-            uniform float uTime, uCover, uSunDisk;
-            uniform vec3 uTop, uHor, uLow, uCloud, uCloudLit, uSunDir, uSunCol, uGlowCol;
+            uniform float uTime, uCover, uSunDisk, uHalo, uBand;
+            uniform vec3 uTop, uHor, uLow, uCloud, uCloudLit, uSunDir, uSunCol, uGlowCol, uDiskCol, uFogCol;
             uniform vec4 uFlash; uniform vec4 uGlows[4];
             ${NOISE_GLSL}
             void main() {
@@ -35,7 +40,9 @@ export function createSky(a, look) {
                 float mu = max(dot(d, sd), 0.0);
                 vec3 c = y > 0.0 ? mix(uHor, uTop, pow(y, 0.5)) : mix(uHor, uLow, pow(-y, 0.35));
                 // forward-scattered glow around the sun
-                c += uSunCol * (pow(mu, 8.0) * 0.25 + pow(mu, 64.0) * 0.5) * (0.4 + 0.6 * (1.0 - uCover));
+                c += uSunCol * (pow(mu, 8.0) * 0.25 + pow(mu, 64.0) * 0.5) * (0.4 + 0.6 * (1.0 - uCover)) * (1.0 - 0.5 * uHalo);
+                // haze: a wide, soft warm halo (forward scattering by the organic haze)
+                c += uSunCol * uHalo * (pow(mu, 3.0) * 0.08 + pow(mu, 18.0) * 0.22 + pow(mu, 160.0) * 0.55 + pow(mu, 1400.0) * 0.6);
                 // clouds: a layer projected on a plane overhead
                 if (y > -0.02) {
                     vec2 p = d.xz / (y + 0.12) * 1.6;
@@ -51,8 +58,10 @@ export function createSky(a, look) {
                     // silver lining where the sun is just behind a cloud edge
                     c += uSunCol * pow(mu, 24.0) * dens * (1.0 - dens) * 2.5 * (1.0 - uCover * 0.5);
                 }
-                // the sun disk where the cloud breaks
-                c += uSunCol * smoothstep(0.9993, 0.9997, mu) * uSunDisk * 6.0;
+                // the horizon melts into the haze (the fog colour)
+                c = mix(c, uFogCol, uBand * (1.0 - smoothstep(-0.04, 0.09, y)));
+                // the sun disk where the cloud breaks, soft-edged in the haze
+                c += uDiskCol * smoothstep(0.9988, 0.9996, mu) * uSunDisk * 3.0;
                 // distant impact glows on the horizon
                 for (int i = 0; i < 4; i++) {
                     vec4 g = uGlows[i];

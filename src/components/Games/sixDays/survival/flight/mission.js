@@ -2,7 +2,11 @@
 // One rule throughout: observe, don't change history. A mission sim holds
 // the craft, the hull (survival), energy, the searchlight battery, the photo
 // journal of this run, the falling debris and lightning, and the penalties
-// for disturbing life. A day's level builds on it (day1a.js, day1b.js).
+// for disturbing life. A day's level builds on it (day1.js).
+// sim.sites is the life of the current objective (markers, radar, sonar);
+// sim.allSites, when set, is all the life in the world (kept off by debris,
+// and disturbing any of it costs points). opts.timeLimit and opts.lightning
+// may change during the level (a function, or a getter).
 //
 //   sim.step(input, dt)    input: see craft.js
 //   sim.phase              level-defined; 'outcome' at the end
@@ -137,7 +141,7 @@ export function createMissionBase(seed, world, opts) {
             const rr = Math.hypot(x, z);
             if (rr > world.radius) { x *= world.radius / rr; z *= world.radius / rr; }
             // history is not ours to change: impacts keep off the life we visit
-            if (sim.sites.every((s) => Math.hypot(s.x - x, s.z - z) > s.r + 20)) break;
+            if ((sim.allSites || sim.sites).every((s) => Math.hypot(s.x - x, s.z - z) > s.r + 20)) break;
             x = null;
         }
         if (x == null) return;
@@ -208,7 +212,7 @@ export function createMissionBase(seed, world, opts) {
     // ---------- observe, don't change: disturbing life ----------
     function stepDisturb() {
         const c = sim.craft;
-        for (const s of sim.sites) {
+        for (const s of sim.allSites || sim.sites) {
             if (s.gone) continue;
             const hd = Math.hypot(c.x - s.x, c.z - s.z);
             const above = c.y - s.y;
@@ -246,6 +250,10 @@ export function createMissionBase(seed, world, opts) {
         tu.id = TUT[tu.step].id;
     }
 
+    const timeUp = () => {
+        const lim = typeof opts.timeLimit === 'function' ? opts.timeLimit(sim) : opts.timeLimit;
+        return !!lim && sim.t >= lim;
+    };
     sim.stepBase = (inp, dt) => {
         if (sim.phase === 'outcome') return false;
         sim.t += dt; sim.phaseT += dt;
@@ -264,7 +272,7 @@ export function createMissionBase(seed, world, opts) {
                 sim.emit('respawn', { x: c.x, y: c.y, z: c.z, left: sim.crafts });
             }
             stepHazards(dt);
-            if (opts.timeLimit && sim.t >= opts.timeLimit) sim.finish(false, 'time');
+            if (timeUp()) sim.finish(false, 'time');
             return sim.phase !== 'outcome';
         }
         const wasHigh = c.high > 0;
@@ -304,7 +312,7 @@ export function createMissionBase(seed, world, opts) {
         // keep the last target for the HUD while framing
         stepHazards(dt);
         stepDisturb();
-        if (opts.timeLimit && sim.t >= opts.timeLimit && sim.phase !== 'outcome') sim.finish(false, 'time');
+        if (timeUp() && sim.phase !== 'outcome') sim.finish(false, 'time');
         return sim.phase !== 'outcome';
     };
     return sim;

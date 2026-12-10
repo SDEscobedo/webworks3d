@@ -9,22 +9,16 @@
 // are craft missions (FlightPlay.vue, lazy-loaded views in flight/);
 // the others are the creature levels (LevelPlay.vue).
 import { DAYS } from '../timeline.js';
-import { createDay1ASim, day1ABot } from './day1a.js';
-import { createDay1BSim, day1BBot } from './day1b.js';
+import { createDay1Sim, day1Bot } from './day1.js';
 import { createDay5Sim, day5Bot } from './day5.js';
 
 const LEVELS = [
     {
-        id: 'day1a', day: 1, part: 'A', title: 'Dark Waters', playable: true, kind: 'flight',
-        createSim: createDay1ASim, bot: day1ABot, view: 'day1a',
-        mission: 'Photograph the vent life in the dark', missionShort: 'Photograph vent life',
+        id: 'day1', day: 1, title: 'Dark Waters to the Clearing', playable: true, kind: 'flight',
+        createSim: createDay1Sim, bot: day1Bot, view: 'day1',
+        mission: 'Photograph the vent life in the dark, live through the Great Clearing, then photograph life meeting the light and the Sun (hypothesis)',
+        missionShort: 'Dark waters, the clearing',
         globeT: 4.4e9, // the hazy early Earth at the axis start
-    },
-    {
-        id: 'day1b', day: 1, part: 'B', title: 'The Clearing', playable: true, kind: 'flight', requires: 'day1a',
-        createSim: createDay1BSim, bot: day1BBot, view: 'day1b',
-        mission: 'Photograph life meeting the light, then the Sun (hypothesis)', missionShort: 'The clearing (hypothesis)',
-        globeT: 4.4e9,
     },
     { id: 'day2', day: 2, title: 'The expanse', playable: false, globeT: 3.8e9 },
     { id: 'day3', day: 3, title: 'Dry land and seed', playable: false, globeT: 2.3e9 },
@@ -56,7 +50,10 @@ export function loadProgress(storage) {
     try {
         const s = storage || globalThis.localStorage;
         const p = JSON.parse(s.getItem(KEY) || '{}');
-        return p && typeof p === 'object' ? p : {};
+        if (!p || typeof p !== 'object') return {};
+        // day 1 was two levels (1-A, 1-B); completing 1-B completed the day
+        if (!p.day1 && p.day1b) p.day1 = { ...p.day1b };
+        return p;
     } catch (e) { return {}; }
 }
 // record an outcome; returns { progress, newBest }

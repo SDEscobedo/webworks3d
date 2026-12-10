@@ -244,17 +244,19 @@ export function boltGeometry(a, x, z, top, bottom, rand = Math.random) {
 
 // ---------- environment map ----------
 // Render a tiny sky scene to a PMREM so PBR materials get reflections.
-// colors: { top, horizon, bottom, spots: [{ dir: [x,y,z], color, size }] }
-export function makeEnvMap(a, renderer, colors) {
+// colors: { top, horizon, bottom, spots: [{ dir: [x,y,z], color, size, power }] }
+// The renderer is kept so the map can be redrawn as the sky changes (the
+// clearing); each render frees the previous map.
+export function createEnvRenderer(a, renderer) {
     const scene = new THREE.Scene();
-    const spots = colors.spots || [];
+    const zero = () => new THREE.Color(0);
     const mat = new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false,
         uniforms: {
-            top: { value: lin(colors.top) }, hor: { value: lin(colors.horizon) }, bot: { value: lin(colors.bottom) },
-            sDir: { value: spots.map((s) => new THREE.Vector3(...s.dir).normalize()).concat(Array(4 - spots.length).fill(new THREE.Vector3(0, -1, 0))) },
-            sCol: { value: spots.map((s) => lin(s.color).multiplyScalar(s.power || 4)).concat(Array(4 - spots.length).fill(new THREE.Color(0))) },
-            sSize: { value: spots.map((s) => s.size || 0.2).concat(Array(4 - spots.length).fill(0.1)) },
+            top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, bot: { value: new THREE.Color() },
+            sDir: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(0, -1, 0)) },
+            sCol: { value: [0, 1, 2, 3].map(zero) },
+            sSize: { value: [0.1, 0.1, 0.1, 0.1] },
         },
         vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
         fragmentShader: /* glsl */ `
@@ -271,11 +273,26 @@ export function makeEnvMap(a, renderer, colors) {
     const geo = new THREE.SphereGeometry(10, 32, 16);
     scene.add(new THREE.Mesh(geo, mat));
     const pm = new THREE.PMREMGenerator(renderer);
-    const rt = pm.fromScene(scene, 0.02);
-    pm.dispose(); geo.dispose(); mat.dispose();
-    a.trackTexture(rt.texture);
-    a.onDispose(() => rt.dispose());
-    return rt.texture;
+    let rt = null;
+    a.onDispose(() => { if (rt) rt.dispose(); pm.dispose(); geo.dispose(); mat.dispose(); });
+    const asColor = (c) => (c && c.isColor ? c : lin(c));
+    return {
+        get texture() { return rt ? rt.texture : null; },
+        render(colors) {
+            const u = mat.uniforms;
+            u.top.value.copy(asColor(colors.top)); u.hor.value.copy(asColor(colors.horizon)); u.bot.value.copy(asColor(colors.bottom));
+            const spots = (colors.spots || []).slice(0, 4);
+            for (let i = 0; i < 4; i++) {
+                const s = spots[i];
+                if (s) { u.sDir.value[i].set(...s.dir).normalize(); u.sCol.value[i].copy(asColor(s.color)).multiplyScalar(s.power || 4); u.sSize.value[i] = s.size || 0.2; }
+                else { u.sCol.value[i].setRGB(0, 0, 0); u.sSize.value[i] = 0.1; }
+            }
+            const old = rt;
+            rt = pm.fromScene(scene, 0.02);
+            if (old) old.dispose();
+            return rt.texture;
+        },
+    };
 }
 
 // a material helper: ShaderMaterial with scene fog support

@@ -1,9 +1,11 @@
 // Six Days, day 1: the scene of a craft mission (three.js). Builds the sky,
 // ocean, islands, life, craft and effects for a level from a "look" (see
-// view1a.js, view1b.js), drives the chase camera and the viewfinder, and
-// reports screen markers for the HUD.
+// view1.js), drives the chase camera and the viewfinder, and reports screen
+// markers for the HUD. The look is live: the level may change its values
+// every frame (extra.prepare) and they are pushed to the lights, fog, sky,
+// ocean, terrain and life; look.envVersion redraws the environment map.
 import * as THREE from 'three';
-import { lin, dotTexture, puffTexture, tileFbm, normalMapFrom, createParticles, makeEnvMap } from './gfx.js';
+import { lin, dotTexture, puffTexture, tileFbm, normalMapFrom, createParticles, createEnvRenderer } from './gfx.js';
 import { createOcean, heightTexture, MAX_VENTS } from './ocean.js';
 import { createTerrain } from './terrainView.js';
 import { createSky } from './sky.js';
@@ -14,6 +16,7 @@ import { fwdX, fwdZ } from './craft.js';
 
 export function createFlightView(a, scene, camera, sim, renderer, look, quality, extra = {}) {
     const world = sim.world;
+    const allSites = sim.allSites || sim.sites;
     const shared = {
         uLamp: { value: new THREE.Vector4(0, 0, 0, 0) }, uLampDir: { value: new THREE.Vector3(0, -1, 0) },
         uFlash: { value: new THREE.Vector4(0, 0, 0, 0) }, uFlashCol: { value: new THREE.Color(1, 1, 1) },
@@ -21,7 +24,8 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
         uTime: { value: 0 }, world, cam: new THREE.Vector3(),
     };
     // ---------- environment, light, fog ----------
-    const env = makeEnvMap(a, renderer, look.env);
+    const envR = createEnvRenderer(a, renderer);
+    let env = envR.render(look.env), envVersion = look.envVersion || 0;
     renderer.toneMappingExposure = look.exposure || 1;
     scene.environment = env;
     scene.background = look.fogColor.clone();
@@ -43,14 +47,15 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
     // ---------- world ----------
     const sky = createSky(a, look);
     scene.add(sky.mesh);
-    const terrain = createTerrain(a, world, { sites: sim.sites.map((s) => ({ ...s, halo: s.where === 'shelf' ? lin(s.kind === 'chimney' ? 0x8a6a4a : 0x6a5a3a) : null })), rockNormal, shared, look });
+    const terrain = createTerrain(a, world, { sites: allSites.map((s) => ({ ...s, halo: s.where === 'shelf' ? lin(s.kind === 'chimney' ? 0x8a6a4a : 0x6a5a3a) : null })), rockNormal, shared, look });
     scene.add(terrain.group);
     const ocean = createOcean(a, { heightTex, normalTex: waterNormal, shared, look });
     scene.add(ocean.group);
     // life
     const lives = new Map();
     const sources = [];
-    sim.sites.forEach((s, i) => {
+    const vents = allSites.filter((s) => s.set !== 'colony').slice(0, MAX_VENTS);
+    allSites.forEach((s) => {
         const l = createLife(a, s, shared);
         scene.add(l.group);
         lives.set(s.id, l);
@@ -59,15 +64,17 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             if (l.emit.smoke.y < 0) sources.push({ kind: 'smoke', ...l.emit.smoke, rate: l.emit.smoke.faint ? 2 : 5, color: 0x221c18 });
             sources.push({ kind: 'steam', x: s.x, y: 0.4, z: s.z, r: 2.5, rate: look.surfaceSteam ? 4 : 1.5, alpha: 0.22 });
         }
-        if (i < MAX_VENTS) ocean.setVent(i, s.x, s.z, s.r * 1.4, s.where === 'pool' ? 0 : look.ventGlow, lin(s.color));
     });
+    const setVents = (k) => vents.forEach((s, i) => ocean.setVent(i, s.x, s.z, s.r * 1.4, s.where === 'pool' ? 0 : k, lin(s.color)));
+    setVents(look.ventGlow);
     for (const p of sim.plumes) if (p.bare) {
         sources.push({ kind: 'smoke', x: p.x, y: p.y + 0.5, z: p.z, rate: 4, color: 0x1a1614 });
         sources.push({ kind: 'steam', x: p.x, y: 0.4, z: p.z, r: 2.5, rate: 2.5, alpha: 0.28 });
     }
     // the biggest volcano smokes
     const big = world.islands.reduce((m, i) => (i.h > m.h ? i : m), world.islands[0]);
-    if (look.ash) sources.push({ kind: 'ash', x: big.x, y: world.height(big.x, big.z) + 3, z: big.z, rate: 3 });
+    const ash = { kind: 'ash', x: big.x, y: world.height(big.x, big.z) + 3, z: big.z, rate: 3 * (+look.ash || 0) };
+    sources.push(ash);
     const lava = new THREE.PointLight(lin(0xff5a1a), 0, 70, 1.8);
     lava.position.set(big.x, world.height(big.x, big.z) + 6, big.z);
     scene.add(lava);
@@ -77,10 +84,10 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
     // fades out up close (the life itself is the subject there) and once
     // the site has a good photo.
     const beaconGeo = a.track(new THREE.CylinderGeometry(4, 9, 120, 24, 1, true).translate(0, 60, 0));
-    const beacons = sim.sites.map((s) => {
+    const beacons = allSites.map((s) => {
         const m = a.trackMaterial(new THREE.ShaderMaterial({
             transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-            uniforms: { uCol: { value: lin(s.color).multiplyScalar(0.22).add(lin(look.beaconTint ?? 0xffb070).multiplyScalar(0.14)) }, uK: { value: 0 }, uTime: shared.uTime },
+            uniforms: { uCol: { value: lin(s.color).multiplyScalar(0.22).add(lin(s.beaconTint ?? look.beaconTint ?? 0xffb070).multiplyScalar(0.14)) }, uK: { value: 0 }, uTime: shared.uTime },
             vertexShader: 'varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ vU = uv; vec4 w = modelMatrix * vec4(position,1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
             fragmentShader: 'uniform vec3 uCol; uniform float uK, uTime; varying vec2 vU; varying vec3 vN; varying vec3 vV; void main(){ float rim = pow(abs(dot(vN, vV)), 1.5); float up = vU.y; float a = pow(rim, 2.0) * pow(1.0 - up, 2.2) * smoothstep(0.0, 0.05, up); float flick = 0.8 + 0.2 * sin(uTime * 2.0 + up * 14.0 - uTime * 3.0); gl_FragColor = vec4(uCol * a * uK * flick, 1.0); }',
         }));
@@ -107,6 +114,38 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
 
     const fx = createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world, quality });
     const lvl = extra.create ? extra.create({ a, scene, sim, shared, ocean, sky, smoke, glow, dot, puff, look, quality, sources, lives }) : null;
+    const envMats = [];
+    craft.group.traverse((o) => { if (o.material && o.material.envMap === env) envMats.push(o.material); });
+
+    // ---------- the live look: push its values to everything ----------
+    function syncLook() {
+        hemi.color.copy(look.hemiSky); hemi.groundColor.copy(look.hemiGround); hemi.intensity = look.hemiK;
+        key.color.copy(look.keyCol); key.intensity = look.keyK;
+        key.position.copy(look.sunDir).multiplyScalar(100);
+        const su = sky.uniforms;
+        su.uTop.value.copy(look.skyTop); su.uHor.value.copy(look.skyHor); su.uLow.value.copy(look.skyLow);
+        su.uCloud.value.copy(look.cloud); su.uCloudLit.value.copy(look.cloudLit); su.uCover.value = look.cover;
+        su.uSunDir.value.copy(look.sunDir); su.uSunCol.value.copy(look.sunCol); su.uSunDisk.value = look.sunDisk;
+        su.uHalo.value = look.halo ?? 0; su.uDiskCol.value.copy(look.diskCol || look.sunCol);
+        su.uFogCol.value.copy(look.fogColor); su.uBand.value = look.band ?? 0;
+        const ou = ocean.uniforms;
+        ou.uDeep.value.copy(look.deep); ou.uShallow.value.copy(look.shallow);
+        ou.uSkyHor.value.copy(look.skyHor); ou.uSkyTop.value.copy(look.skyTop);
+        ou.uSunDir.value.copy(look.sunDir); ou.uSunCol.value.copy(look.sunCol); ou.uSunK.value = look.sunK;
+        ou.uAmb.value = look.amb; ou.uWaveAmp.value = look.waveAmp; ou.uFoamCol.value.copy(look.foam); ou.uUnder.value.copy(look.under);
+        terrain.uniforms.uWaterCol.value.copy(look.waterFog); terrain.uniforms.uLava.value = look.lava ?? 1;
+        shared.uWaterCol.value.copy(look.waterFog); shared.uAmbK.value = look.lifeAmb;
+        shared.uSunDirL.value.copy(look.sunDir); shared.uSunL.value = look.lifeSun;
+        setVents(look.ventGlow);
+        ash.rate = 3 * (+look.ash || 0);
+        if ((look.envVersion || 0) !== envVersion) {
+            envVersion = look.envVersion || 0;
+            env = envR.render(look.env);
+            scene.environment = env;
+            for (const m of envMats) m.envMap = env;
+            shardMat.envMap = env;
+        }
+    }
 
     // ---------- the wreck: shards of a destroyed craft ----------
     const shardGeo = a.track(new THREE.TetrahedronGeometry(0.55, 0));
@@ -254,6 +293,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
         },
         update(_sim, dt, time) {
             const c = sim.craft;
+            if (lvl && lvl.prepare) { lvl.prepare(dt, time); syncLook(); }
             shared.uTime.value = time;
             // craft pose
             craft.group.position.set(c.x, c.y, c.z);
@@ -285,7 +325,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
                 if (c.y < 3.5 && c.speed > 4) smoke.emit({ x: c.x - fwdX(c.yaw) * 2.5, y: 0.3, z: c.z - fwdZ(c.yaw) * 2.5, vx: (Math.random() - 0.5) * 4, vz: (Math.random() - 0.5) * 4, vy: 2 + Math.random() * 3, life: 0.9, size: 1.4, grow: 1.6, color: 0xc8d0d4, alpha: 0.35 * (1 - c.y / 3.5), drag: 0.8, lift: -6 });
             }
             // life state (the clearing changes the colonies)
-            for (const s of sim.sites) {
+            for (const s of allSites) {
                 const l = lives.get(s.id);
                 if (l) l.setState({ react: s.react, fate: s.fate, survives: s.survives, harm: s.harm || 0 });
             }
@@ -299,7 +339,8 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             for (const b of beacons) {
                 const d = Math.hypot(b.s.x - camera.position.x, b.s.z - camera.position.z);
                 const rec = sim.entry(b.s.id);
-                const want = (rec && rec.stars >= 2 ? 0.25 : 1) * Math.min(1, Math.max(0, (d - 30) / 50)) * (look.beacon ?? 1);
+                const active = sim.sites.includes(b.s);
+                const want = (active ? 1 : 0) * (rec && rec.stars >= 2 ? 0.25 : 1) * Math.min(1, Math.max(0, (d - 30) / 50)) * (look.beacon ?? 1);
                 b.m.uniforms.uK.value += (want - b.m.uniforms.uK.value) * Math.min(1, dt * 3);
                 b.mesh.visible = b.m.uniforms.uK.value > 0.01 && !b.s.gone;
             }
@@ -314,7 +355,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             smoke.update(dt); glow.update(dt);
             const h = renderer.domElement.height;
             smoke.setScale(h * 0.6); glow.setScale(h * 0.6);
-            lava.intensity = look.ash ? 1.1 + Math.sin(time * 2.3) * 0.25 + Math.sin(time * 5.1) * 0.15 : 0;
+            lava.intensity = (1.1 + Math.sin(time * 2.3) * 0.25 + Math.sin(time * 5.1) * 0.15) * (+look.ash || 0);
         },
         // HUD markers: screen positions of things worth flying to
         markers(w, h) {
@@ -334,11 +375,12 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
                 out.push({ x: sx, y: sy, kind, color, label, edge: !inside, dist: Math.round(dist) });
             };
             const tut = sim.tutorial && sim.tutorial.site;
+            const alwaysMark = typeof extra.alwaysMark === 'function' ? extra.alwaysMark() : extra.alwaysMark;
             for (const s of sim.sites) {
                 const scanned = sim.scanT > 0 && !sim.entry(s.id);
-                if (!(s.reveal > 0) && !scanned && s !== tut && !(s.found && extra.alwaysMark)) continue;
+                if (!(s.reveal > 0) && !scanned && s !== tut && !(s.found && alwaysMark)) continue;
                 const rec = sim.entry(s.id) || sim.entry(s.id + ':fate');
-                if (rec && rec.stars >= 3 && !extra.alwaysMark) continue;
+                if (rec && rec.stars >= 3 && !alwaysMark) continue;
                 add(s.x, s.y + 1, s.z, rec ? 'done' : 'site', s.color, s.title);
             }
             if (lvl && lvl.markers) lvl.markers(add);
