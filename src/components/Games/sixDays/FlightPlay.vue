@@ -79,7 +79,7 @@
                 <p><span class="k">SPD</span> {{ hud.speed }} <span class="k">THR</span> {{ Math.round((hud.throttle || 0) * 100) }}%</p>
             </div>
         </div>
-        <div v-if="tutorialText && !outcome && !paused" class="tutor absolute left-1/2 -translate-x-1/2 z-10 pointer-events-none text-center" :class="isTouch ? 'bottom-[19rem]' : 'bottom-24'">
+        <div v-if="tutorialText && !outcome && !paused && !hud.framing" class="tutor absolute left-1/2 -translate-x-1/2 z-10 pointer-events-none text-center" :class="isTouch ? 'bottom-[19rem]' : 'bottom-24'">
             <p class="step">{{ tutorialStep }}</p>
             <p class="text-sm sm:text-base">{{ tutorialText }}</p>
         </div>
@@ -96,7 +96,7 @@
 
         <!-- mission line and toasts -->
         <!-- mission counter: photos for the objective, one slot each -->
-        <div v-if="hud.objective && !outcome" class="counter absolute left-1/2 -translate-x-1/2 top-[8.4rem] sm:top-2 z-10 pointer-events-none" :class="hud.objective.state">
+        <div v-if="hud.objective && !outcome" class="counter absolute left-1/2 -translate-x-1/2 top-[9.5rem] sm:top-2 z-10 pointer-events-none" :class="hud.objective.state">
             <template v-if="hud.objective.state === 'portal'">
                 <p class="ctitle portal">&#9673; Portal open &rarr; follow the portal marker<span v-if="hud.objective.dist"> &middot; {{ hud.objective.dist }} m</span></p>
             </template>
@@ -111,7 +111,7 @@
                 <span class="jr">Journal {{ hud.objective.total }}/{{ hud.objective.of }}</span>
             </div>
         </div>
-        <p class="absolute left-1/2 -translate-x-1/2 top-[12.9rem] sm:top-[5.5rem] z-10 pointer-events-none w-[94%] sm:w-[32rem] text-center text-[0.7rem] sm:text-[0.8rem] leading-snug rounded px-2 py-1 banner" aria-live="polite">{{ hud.caption }}</p>
+        <p class="absolute left-1/2 -translate-x-1/2 top-[13.9rem] sm:top-[5.5rem] z-10 pointer-events-none w-[94%] sm:w-[32rem] text-center text-[0.7rem] sm:text-[0.8rem] leading-snug rounded px-2 py-1 banner" aria-live="polite">{{ hud.caption }}</p>
         <!-- a photo recorded: the snapshot flies into the counter; a banner -->
         <div v-if="photo && photo.img" :key="'p' + photo.n" class="polaroid absolute z-30 pointer-events-none"><img :src="photo.img" alt=""><p>{{ photo.title }}</p></div>
         <div v-if="photo && (photo.kind === 'new' || photo.kind === 'better')" :key="'b' + photo.n" class="recorded absolute left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center" role="status">
@@ -119,7 +119,7 @@
             <p class="name">{{ photo.title }} <span class="stars"><span v-for="k in 3" :key="k" :class="k <= photo.stars ? 'on' : ''">&#9733;</span></span></p>
         </div>
         <p v-if="photo && (photo.kind === 'fail' || photo.kind === 'dup')" :key="'f' + photo.n" class="nogood absolute left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center" role="status">{{ failText }}</p>
-        <div class="absolute left-1/2 -translate-x-1/2 top-[16.2rem] sm:top-[8.8rem] z-10 pointer-events-none flex flex-col items-center gap-1 w-[92%] sm:w-auto">
+        <div class="absolute left-1/2 -translate-x-1/2 top-[17.2rem] sm:top-[8.8rem] z-10 pointer-events-none flex flex-col items-center gap-1 w-[92%] sm:w-auto">
             <p v-if="hud.disturb" class="toast bad">Observe, don't change: you disturbed life (&minus;120)</p>
             <p v-if="hud.gust" class="toast warn">Gust coming</p>
             <p v-if="hud.grace" class="toast ok">New craft: a few seconds of grace</p>
@@ -461,7 +461,7 @@ export default {
 .slot.full { border: 1.5px solid var(--c); background: rgba(15, 23, 42, 0.85); box-shadow: 0 0 8px var(--c); animation: pop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1); }
 @keyframes pop { 0% { transform: scale(0.4); } 100% { transform: scale(1); } }
 .slot .dot { width: 0.85rem; height: 0.85rem; border-radius: 9999px; background: radial-gradient(circle at 40% 35%, #fff 0, var(--c) 35%, rgba(0,0,0,0.6) 100%); }
-.slot .st { font-size: 0.48rem; letter-spacing: -0.02em; color: #475569; line-height: 1; margin-top: 0.12rem; }
+.slot .st { font-size: 0.58rem; letter-spacing: -0.02em; color: #475569; line-height: 1; margin-top: 0.12rem; }
 .slot .st .on, .recorded .stars .on { color: #fcd34d; }
 .jr { margin-left: 0.3rem; font: 0.66rem ui-monospace, monospace; color: #cbd5e1; white-space: nowrap; }
 .instr.touch ~ .counter .slot { width: 1.9rem; height: 1.9rem; }
@@ -475,6 +475,7 @@ export default {
 .recorded .stars { font-size: 1.2rem; color: #475569; }
 @keyframes rise { 0% { opacity: 0; transform: translate(-50%, 12px) scale(0.9); } 10% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 80% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; } }
 .nogood { top: 64%; max-width: 92vw; font-size: 0.85rem; color: #fee2e2; background: rgba(69, 10, 10, 0.7); border: 1px solid rgba(248, 113, 113, 0.7); border-radius: 0.35rem; padding: 0.25rem 0.7rem; text-shadow: 0 1px 2px #000; animation: rise 2.4s ease-out forwards; }
+@media (max-width: 640px) { .recorded { top: 47%; } .nogood { top: 50%; } }
 .chips { display: flex; gap: 0.25rem; justify-content: center; flex-wrap: wrap; margin-top: 0.2rem; }
 .chips span { font-size: 0.6rem; padding: 0 0.3rem; border-radius: 0.2rem; border: 1px solid; }
 .chips .ok { color: #bbf7d0; border-color: rgba(52, 211, 153, 0.6); }
