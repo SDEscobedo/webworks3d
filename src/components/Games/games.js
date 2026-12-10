@@ -3,6 +3,13 @@
 // public/games/ (see scripts/render-game-cover.mjs) and add an entry here.
 export default [
     {
+        title: 'Peer Review',
+        route: '/g/PeerReview',
+        cover: '/games/peer-review-cover.webp',
+        alt: 'Peer Review pixel art: a goggled scientist jumps past flying manuscripts and a foil-hatted reviewer on a university campus',
+        tagline: 'The journal is waiting for your paper.',
+    },
+    {
         title: 'Asteroid Miner',
         route: '/g/AsteroidMiner',
         cover: '/games/asteroid-miner-cover.webp',
