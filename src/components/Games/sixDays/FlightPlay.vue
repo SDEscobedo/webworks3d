@@ -206,6 +206,8 @@ export default {
         if (this.gone) return;
         this.runner = markRaw(createFlightRunner(this.$refs.stage, this.level, {
             sound: this.sound,
+            // dev only: a fixed world for reproducible covers and shots
+            ...(import.meta.env.DEV && window.__sixDaysSeed ? { seed: window.__sixDaysSeed } : {}),
             onHud: (h) => { this.hud = h; },
             onOutcome: (o) => this.onOutcome(o),
         }));

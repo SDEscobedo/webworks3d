@@ -192,28 +192,31 @@ const COMPOSE = {
     },
 
     async 'six-days'(send, ev) {
-        // Day 5 of the survival game: a pterosaur over the Mesozoic sea,
-        // heading for the cliffs, high in the frame (the card's text sits below)
+        // Day 1-A of the survival game: the time craft over the dark,
+        // bombarded sea, lamp on, a red impact glow on the horizon
         await send('Page.navigate', { url: `${BASE}/g/SixDays` });
         await sleep(2500);
         if (!(await ev('!!window.__sixDays'))) throw new Error('test hook missing: run against the vite dev server');
-        await ev(`document.querySelector('button[aria-label^="Day 5:"]').click()`);
-        await sleep(4000);
+        await ev(`window.__sixDaysSeed = 7`);
+        await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit1', key: '1' }))`);
+        await sleep(3000);
         await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Begin').click()`);
-        await sleep(2000);
+        for (let i = 0; i < 60 && !(await ev('!!(window.__sixDaysLevel && window.__sixDaysLevel._debug)')); i++) await sleep(500);
         if (!(await ev('!!window.__sixDaysLevel'))) throw new Error('level did not start');
         await ev(`(() => {
             const css = document.createElement('style');
             css.textContent = '.z-40 > *:not(:first-child) { display: none !important; }'
-                + ' canvas { filter: contrast(1.05) saturate(1.1); }';
+                + ' canvas { filter: brightness(1.25) saturate(1.1); }';
             document.head.appendChild(css);
             const r = window.__sixDaysLevel, d = r._debug;
             d.setBot(true);
-            d.advance(96);
+            d.advance(2);
             r.pause();
-            const me = d.sim.player;
-            me.h = 0.75;
-            for (let i = 0; i < 90; i++) d.renderNow();
+            // level flight toward the nearest volcano, seen from behind and to the right
+            const c = d.sim.craft, isl = d.sim.world.islands.reduce((m, q) => Math.hypot(q.x - c.x, q.z - c.z) < Math.hypot(m.x - c.x, m.z - c.z) ? q : m);
+            c.yaw = Math.atan2(isl.x - c.x, -(isl.z - c.z)); c.yawRate = 0; c.bank = 0; c.light = true;
+            const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = -fz, rz = fx;
+            for (let i = 0; i < 6; i++) d.renderFrom(-fx * 9 + rx * 4.5, 2.2, -fz * 9 + rz * 4.5, fx * 20, 1.5, fz * 20, true, 42);
         })()`);
         await sleep(800);
     },
