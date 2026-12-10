@@ -297,7 +297,7 @@ export function createMissionBase(seed, world, opts) {
             if (type === 'shoot') {
                 const shot = evaluateShot(c, target, target ? sim.lightFor(target) : 0);
                 sim.lastShot = { t: sim.t, id: target ? target.id : null, ...shot };
-                sim.emit('shutter', { stars: shot.stars, q: shot.q, id: target ? target.id : null, why: shotWhy(target, shot, c) });
+                sim.emit('shutter', { stars: shot.stars, q: shot.q, id: target ? target.id : null, why: !target && opts.emptyWhy ? opts.emptyWhy(sim) : shotWhy(target, shot, c) });
                 if (target && shot.stars > 0) opts.onShot(sim, target, shot);
             } else sim.emit(type);
         }

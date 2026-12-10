@@ -36,7 +36,7 @@ export const DAY1B = {
     fateTime: 30, // seconds for a colony's fate to show
     fateStagger: 40, // colonies meet their fate over this spread
     gapRadius: 26, // the break in the clouds you climb through
-    cloudBase: 82, sunAbove: 92,
+    cloudBase: 82,
     sunElev: 0.5,
     heatSun: 0.042, heatShade: 0.07, heatWater: 0.32, overheat: 0.05,
     clouds: 10,
@@ -75,10 +75,13 @@ export function createDay1BSim(seed = 1) {
         subjects(s) {
             if (s.phase === 'sun') {
                 const c = s.craft;
-                return c.y > DAY1B.sunAbove ? [{ id: 'sun', x: c.x + sun.dx * 4000, y: c.y + sun.dy * 4000, z: c.z + sun.dz * 4000, near: 0, far: 1e7, elevOk: false }] : [];
+                // a target from the cloud deck up, where the Sun marker shows (view1b)
+                return c.y > DAY1B.cloudBase ? [{ id: 'sun', x: c.x + sun.dx * 4000, y: c.y + sun.dy * 4000, z: c.z + sun.dz * 4000, near: 0, far: 1e7, elevOk: false }] : [];
             }
             return s.sites;
         },
+        // an empty frame in the Sun phase: say what is missing
+        emptyWhy: (s) => s.phase !== 'sun' ? 'empty' : s.craft.y > DAY1B.cloudBase ? 'sun-turn' : 'sun-climb',
         onShot(s, site, shot) {
             if (site.id === 'sun') {
                 s.record({ id: 'sun', title: 'The Sun, first light', caption: CAPTIONS_1B.sun, tag: 'hypothesis', kind: 'sun', color: '#fff3c0', day: 1, level: 'day1b' }, shot);
@@ -120,7 +123,7 @@ export function createDay1BSim(seed = 1) {
         }
         const c = sim.craft, g = sim.gap;
         const sunShot = sim.entry('sun');
-        return { ...base, state: 'sun', title: c.y > DAY1B.sunAbove ? 'Above the clouds: frame the Sun and shoot' : 'Climb through the break in the clouds to the Sun', have: sunShot ? 1 : 0, need: 1, slots: sunShot ? slotsOf([sunShot]) : [], dist: g ? Math.round(Math.hypot(g.x - c.x, g.z - c.z)) : 0 };
+        return { ...base, state: 'sun', title: c.y > DAY1B.cloudBase ? 'Above the clouds: frame the Sun and shoot' : 'Climb through the break in the clouds to the Sun', have: sunShot ? 1 : 0, need: 1, slots: sunShot ? slotsOf([sunShot]) : [], dist: g ? Math.round(Math.hypot(g.x - c.x, g.z - c.z)) : 0 };
     };
     sim.lightNeeded = false;
     sim.heat = 0;

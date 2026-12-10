@@ -281,6 +281,8 @@ export default {
             if (!ph) return '';
             const why = {
                 empty: 'No life in frame: turn until the subject is inside the frame',
+                'sun-turn': 'No Sun in frame: turn toward the Sun',
+                'sun-climb': 'Under the clouds: climb through the break first',
                 focus: 'Out of focus: hold until the ring turns green',
                 'dist-near': 'Too close: back off a little',
                 'dist-far': 'Too far: get closer',
