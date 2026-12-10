@@ -9,7 +9,7 @@ const overlaps = (a, b) =>
 const onScreen = (state, x, margin = 30) => x >= state.camera - margin && x < state.camera + WIDTH + margin;
 
 export function createGame(sound) {
-    const state = { phase: 'title', ticks: 0, levelIndex: 0, lives: 3, citations: 0, shield: false, papers: 0 };
+    const state = { phase: 'title', ticks: 0, levelIndex: 0, lives: 3, dataCollected: 0, shield: false, papers: 0 };
     const held = new Set();
     const pressed = new Set();
     let lastTime;
@@ -56,7 +56,7 @@ export function createGame(sound) {
         case 'title':
         case 'over':
         case 'win':
-            Object.assign(state, { lives: 3, citations: 0, shield: false, papers: 0 });
+            Object.assign(state, { lives: 3, dataCollected: 0, shield: false, papers: 0 });
             load(0);
             break;
         case 'complete':
@@ -281,9 +281,12 @@ export function createGame(sound) {
             item.taken = true;
             burst('spark', item.x, item.y);
             switch (item.kind) {
-            case 'citation':
-                state.citations += 1;
-                sound('cite');
+            case 'dataPoint':
+            case 'dataVial':
+            case 'dataPrintout':
+                state.dataCollected += 1;
+                if (!state.messageTime) notify('EXPERIMENTAL DATA +1', 55);
+                sound('collectData');
                 break;
             case 'notebook':
                 state.shield = true;

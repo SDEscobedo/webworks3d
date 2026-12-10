@@ -306,12 +306,34 @@ function item(ctx, kind, x, y, ticks, active = false) {
     const bob = ticks ? Math.round(Math.sin(ticks / 12 + x) * 2) : 0;
     x = Math.round(x);
     y = Math.round(y) + bob;
-    if (kind === 'citation') {
-        rect(ctx, x - 5, y - 5, 10, 10, INK);
-        rect(ctx, x - 4, y - 4, 8, 8, GOLD);
-        rect(ctx, x - 3, y - 3, 3, 6, '#fff0bb');
-        rect(ctx, x, y - 2, 3, 1, '#a56766');
-        rect(ctx, x, y + 1, 3, 1, '#a56766');
+    if (kind === 'dataPoint') {
+        rect(ctx, x - 3, y - 5, 7, 11, INK);
+        rect(ctx, x - 5, y - 3, 11, 7, INK);
+        rect(ctx, x - 2, y - 4, 5, 9, '#4cb6b3');
+        rect(ctx, x - 4, y - 2, 9, 5, '#4cb6b3');
+        rect(ctx, x - 3, y - 1, 7, 3, MINT);
+        rect(ctx, x - 1, y - 3, 3, 7, MINT);
+        rect(ctx, x - 1, y - 1, 3, 3, '#f4fff0');
+    } else if (kind === 'dataVial') {
+        rect(ctx, x - 3, y - 6, 7, 4, INK);
+        rect(ctx, x - 4, y - 3, 9, 8, INK);
+        rect(ctx, x - 3, y + 5, 7, 1, INK);
+        rect(ctx, x - 2, y - 5, 5, 2, '#5bbdb8');
+        rect(ctx, x - 3, y - 2, 7, 6, '#d3f2e8');
+        rect(ctx, x - 2, y + 1, 5, 4, '#4cb6b3');
+        rect(ctx, x - 2, y - 1, 1, 4, '#f4fff0');
+        rect(ctx, x + 1, y, 2, 1, '#377d89');
+        rect(ctx, x + 1, y + 2, 2, 1, '#377d89');
+    } else if (kind === 'dataPrintout') {
+        rect(ctx, x - 5, y - 6, 10, 12, INK);
+        rect(ctx, x - 3, y + 4, 9, 3, INK);
+        rect(ctx, x - 4, y - 5, 8, 9, '#e0f4df');
+        rect(ctx, x - 2, y + 4, 7, 2, MINT);
+        rect(ctx, x - 3, y - 4, 6, 1, '#81b6ab');
+        rect(ctx, x - 3, y + 2, 2, 1, '#377d89');
+        rect(ctx, x - 1, y, 1, 2, '#377d89');
+        rect(ctx, x, y - 2, 1, 3, '#377d89');
+        rect(ctx, x + 1, y + 1, 2, 1, '#377d89');
     } else if (kind === 'flask') {
         rect(ctx, x - 3, y - 8, 6, 7, INK);
         rect(ctx, x - 6, y - 2, 12, 9, INK);
@@ -436,9 +458,9 @@ function hud(ctx, s) {
     rect(ctx, 0, 0, WIDTH, 27, INK);
     rect(ctx, 0, 26, WIDTH, 1, '#608589');
     for (const x of [80, 148, 254]) rect(ctx, x, 5, 1, 16, '#426078');
-    text(ctx, 'CITATIONS', 7, 4, MINT);
-    item(ctx, 'citation', 12, 18, 0);
-    text(ctx, String(s.citations).padStart(2, '0'), 22, 15, LIGHT);
+    text(ctx, 'DATA', 7, 4, MINT);
+    item(ctx, 'dataPoint', 12, 18, 0);
+    text(ctx, String(s.dataCollected).padStart(2, '0'), 22, 15, LIGHT);
     text(ctx, 'LIVES', 88, 4, MINT);
     for (let i = 0; i < 3; i++) {
         rect(ctx, 89 + i * 8, 16, 5, 5, i < s.lives ? '#e99883' : '#40556b');
@@ -488,10 +510,11 @@ function title(ctx, ticks) {
     text(ctx, 'REVIEW', 22, 77, INK, 4);
     text(ctx, 'PEER', 18, 36, LIGHT, 4);
     text(ctx, 'REVIEW', 18, 73, LIGHT, 4);
-    rect(ctx, 17, 112, 157, 32, INK);
-    rect(ctx, 17, 112, 3, 32, '#82b8a6');
-    text(ctx, 'THREE LEVELS. ONE PAPER.', 25, 118, LIGHT);
-    text(ctx, 'STOMP HATS. SHARE PAPERS.', 25, 131, MINT);
+    rect(ctx, 17, 108, 162, 39, INK);
+    rect(ctx, 17, 108, 3, 39, '#82b8a6');
+    text(ctx, 'THREE LEVELS. ONE PAPER.', 25, 113, LIGHT);
+    text(ctx, 'COLLECT EXPERIMENTAL DATA', 25, 125, MINT);
+    text(ctx, 'STOMP HATS. SHARE PAPERS.', 25, 137, MINT);
     text(ctx, 'FIELD EDITION', 18, 167, MINT);
     text(ctx, 'CAMPUS / CITY / RIDGE', 177, 167, LIGHT);
 }
@@ -500,7 +523,7 @@ const panels = {
     paused: ['PAUSED', 'THE DRAFT CAN WAIT'],
     over: ['RETURN TO DRAFT', 'THE JOURNAL IS STILL TAKING SUBMISSIONS'],
     complete: ['LEVEL COMPLETE', 'MANUSCRIPT DELIVERED'],
-    win: ['PAPER ACCEPTED', 'THE GURU IS READING THE REFERENCES'],
+    win: ['PAPER ACCEPTED', 'THE GURU IS STUDYING THE DATA'],
 };
 
 export function render(ctx, state) {
@@ -521,5 +544,5 @@ export function render(ctx, state) {
     rect(ctx, 33, 64, 254, 1, '#40576d');
     center(ctx, panel[0], 74, LIGHT, 2);
     center(ctx, panel[1], 98, MINT);
-    center(ctx, 'CITATIONS ' + state.citations + ' / TIME ' + timeLabel(state.elapsed), 119, GOLD);
+    center(ctx, 'EXPERIMENTAL DATA ' + state.dataCollected + ' / TIME ' + timeLabel(state.elapsed), 119, GOLD);
 }

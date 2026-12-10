@@ -66,7 +66,7 @@ import { HEIGHT, WIDTH } from './peerReview/levels.js';
 import { render } from './peerReview/pixels.js';
 
 const screens = {
-    title: ['Start game', 'Get your manuscript to the journal.'],
+    title: ['Start game', 'Collect experimental data and get your manuscript to the journal.'],
     paused: ['Resume', 'Game paused.'],
     complete: ['Next level', 'Manuscript delivered.'],
     over: ['Try again', 'Game over.'],
@@ -105,7 +105,7 @@ function refreshScene() {
     if (phase.value === 'playing') {
         scene.value = state.level.name;
     } else if (phase.value === 'complete' || phase.value === 'win' || phase.value === 'over') {
-        scene.value = screens[phase.value][1] + ' ' + state.citations + ' citations · ' + timeLabel(state.elapsed);
+        scene.value = screens[phase.value][1] + ' Experimental data collected: ' + state.dataCollected + ' · ' + timeLabel(state.elapsed);
     } else {
         scene.value = screens[phase.value][1];
     }

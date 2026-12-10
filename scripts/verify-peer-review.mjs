@@ -179,6 +179,7 @@ try {
     await desktop.getByRole('button', { name: 'Start game' }).waitFor();
     await advance(desktop, 1);
     assert.equal(await phase(desktop), 'title');
+    assert.match(await desktop.getByRole('status').textContent(), /Collect experimental data/);
     await assertFit(desktop, 3);
     await shot(desktop, 'title');
     if (args.includes('--cover')) await saveCover(desktop);
@@ -189,10 +190,14 @@ try {
     assert.equal(await phase(desktop), 'paused');
     await desktop.keyboard.press('Escape');
     assert.equal(await phase(desktop), 'playing');
+    let dataCollected = 0;
     for (let index = 0; index < routes.length; index++) {
         await playLevel(desktop, index);
         assert.equal(await phase(desktop), index < 2 ? 'complete' : 'win', 'deliver the manuscript in level ' + (index + 1));
-        assert.match(await desktop.getByRole('status').textContent(), /[1-9]\d* citations/);
+        const status = await desktop.getByRole('status').textContent();
+        const count = Number(status.match(/Experimental data collected: (\d+)/)?.[1]);
+        assert.ok(count > dataCollected, 'collect experimental data in level ' + (index + 1));
+        dataCollected = count;
         if (index < 2) await desktop.getByRole('button', { name: 'Next level' }).click();
     }
     await desktop.getByRole('button', { name: 'Play again' }).click();
