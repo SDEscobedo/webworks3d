@@ -10,7 +10,7 @@
 //   sim.entries            [{ id, title, caption, tag, stars, q }] this run
 //   sim.events / drainEvents(), sim.outcome, sim.caption
 import { createRng, clamp01 } from '../core.js';
-import { createCraft, stepCraft, updateFraming, evaluateShot, viewOf, CRAFT } from './craft.js';
+import { createCraft, stepCraft, updateFraming, evaluateShot, viewOf, recoverCraft, CRAFT } from './craft.js';
 
 export const HAZ = {
     debrisWarn: 3.4, // seconds of warning before an impact
@@ -25,7 +25,11 @@ export const HAZ = {
     plumeRadius: 3.2,
     plumeHeight: 26,
     plumeDamage: 0.14, // per second
-    scrapeDamage: 0.04,
+    scrapeDamage: 0.03, // a light touch; up to 0.03 + 0.15 for a hard glancing hit
+    scrapeExtra: 0.15,
+    crashDamage: 0.4, // a wreck: big hull loss, then the craft is set back up
+    highAimed: 0.45, // extra share of aimed debris in the high haze
+    highNear: 0.5, // extra share of near lightning in the high haze
     disturbCooldown: 1.4,
     disturbPenalty: 120,
 };
@@ -45,6 +49,8 @@ export function createMissionBase(seed, world, opts) {
         strikes: [], // { x, z, t, warn, done }
         plumes: [], // { x, y, z, r, h }
         disturbs: 0,
+        crashes: 0,
+        scanT: 0, // after a ping: the direction of all unrecorded life is shown
         penalty: 0,
         lastShot: null,
         caption: opts.captions[opts.phase0] || '',
@@ -99,7 +105,7 @@ export function createMissionBase(seed, world, opts) {
     // ---------- hazards ----------
     function spawnDebris() {
         const c = sim.craft;
-        const aimed = rng() < opts.aimed(sim);
+        const aimed = rng() < opts.aimed(sim) + HAZ.highAimed * c.high;
         let x, z;
         for (let tries = 0; tries < 12; tries++) {
             if (aimed) {
@@ -127,7 +133,7 @@ export function createMissionBase(seed, world, opts) {
         const c = sim.craft;
         // debris: warning, then impact, blast and shock ring
         sim.debrisCd -= dt;
-        if (sim.debrisCd <= 0) { spawnDebris(); sim.debrisCd = opts.debrisEvery(sim) * rng.range(0.7, 1.3); }
+        if (sim.debrisCd <= 0) { spawnDebris(); sim.debrisCd = opts.debrisEvery(sim) * rng.range(0.7, 1.3) * (1 - 0.55 * c.high); }
         for (const d of sim.debris) {
             d.t += dt;
             if (d.t < d.warn) continue;
@@ -156,8 +162,8 @@ export function createMissionBase(seed, world, opts) {
         if (opts.lightning) {
             sim.strikeCd -= dt;
             if (sim.strikeCd <= 0) {
-                sim.strikeCd = rng.range(...opts.lightning);
-                const near = rng() < 0.3;
+                sim.strikeCd = rng.range(...opts.lightning) * (1 - 0.6 * c.high);
+                const near = rng() < 0.3 + HAZ.highNear * c.high;
                 const a = rng() * Math.PI * 2, d = near ? rng.range(2, 14) : rng.range(25, 110);
                 const x = c.x + Math.cos(a) * d + Math.sin(c.yaw) * c.speed * HAZ.lightningWarn, z = c.z + Math.sin(a) * d - Math.cos(c.yaw) * c.speed * HAZ.lightningWarn;
                 sim.strikes.push({ id: sim.nextId++, x, z, y: Math.max(0, world.height(x, z)), t: 0, warn: HAZ.lightningWarn });
@@ -202,14 +208,47 @@ export function createMissionBase(seed, world, opts) {
         }
     }
 
+    // ---------- the guided start ----------
+    // fly to the nearby glowing vent -> sonar -> lamp -> frame -> shoot.
+    // Steps: { id, done(sim, inp) }; sim.tutorial = { step, t, site }
+    const TUT = [
+        { id: 'fly', done: (c, t) => Math.hypot(c.x - t.site.x, c.z - t.site.z) < 55 },
+        { id: 'sonar', done: (c) => c.sonarT >= 0 },
+        { id: 'lamp', done: (c) => c.light || !opts.needsLamp },
+        { id: 'frame', done: (c) => c.framing && c.focus >= 1 },
+        { id: 'shoot', done: () => sim.entries.length > 0 },
+    ];
+    // where a site is, in words, for the journal: "near the big volcano, north"
+    sim.hintFor = (site) => placeHint(world, site);
+    sim.startTutorial = (site) => { sim.tutorial = { step: 0, id: TUT[0].id, t: 0, site }; };
+    function stepTutorial(dt) {
+        const tu = sim.tutorial, c = sim.craft;
+        tu.t += dt;
+        while (tu.step < TUT.length && TUT[tu.step].done(c, tu)) { tu.step++; sim.emit('tutorial', { step: tu.step }); }
+        if (tu.step >= TUT.length || sim.entries.length > 0 || tu.t > 75) { sim.tutorial = null; return; }
+        tu.id = TUT[tu.step].id;
+    }
+
     sim.stepBase = (inp, dt) => {
         if (sim.phase === 'outcome') return false;
         sim.t += dt; sim.phaseT += dt;
         const c = sim.craft;
-        for (const [type, data] of stepCraft(c, inp, dt, world, { ceiling: opts.ceiling ? opts.ceiling(sim) : 80 })) {
-            if (type === 'scrape') sim.hurt(HAZ.scrapeDamage, 'terrain');
+        const wasHigh = c.high > 0;
+        for (const [type, data] of stepCraft(c, inp, dt, world, { top: opts.ceiling ? opts.ceiling(sim) : 110, safe: opts.safeAlt })) {
+            if (type === 'scrape') { sim.emit(type, data); sim.hurt(HAZ.scrapeDamage + HAZ.scrapeExtra * (data.sev || 0), data.water ? 'water' : 'terrain'); continue; }
+            if (type === 'crash') {
+                sim.crashes++;
+                sim.emit('crash', data);
+                sim.hurt(HAZ.crashDamage, data.water ? 'water' : 'crash');
+                if (sim.phase !== 'outcome') recoverCraft(c, world);
+                continue;
+            }
             sim.emit(type, data);
         }
+        if (!wasHigh && c.high > 0) sim.emit('high');
+        if (c.sonarT === 0) sim.scanT = CRAFT.scanTime;
+        sim.scanT = Math.max(0, sim.scanT - dt);
+        if (sim.tutorial) stepTutorial(dt);
         if (c.sonarT >= 0) {
             const R = c.sonarT * CRAFT.sonarSpeed;
             for (const s of sim.sites) {
@@ -236,6 +275,18 @@ export function createMissionBase(seed, world, opts) {
         return sim.phase !== 'outcome';
     };
     return sim;
+}
+
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+// compass direction of a point from the centre of the world (north = -z)
+export const compassOf = (x, z) => COMPASS[((Math.round(Math.atan2(x, -z) / (Math.PI / 4)) % 8) + 8) % 8];
+export function placeHint(world, site) {
+    const isl = world.islands.reduce((m, q) => Math.hypot(q.x - site.x, q.z - site.z) - q.r < Math.hypot(m.x - site.x, m.z - site.z) - m.r ? q : m);
+    const bySize = world.islands.slice().sort((a, b) => b.r - a.r);
+    const rank = bySize.indexOf(isl);
+    const name = rank === 0 ? 'the big volcano' : rank === bySize.length - 1 ? 'the smallest island' : rank === 1 ? 'the second-largest island' : 'an island';
+    const where = site.where === 'pool' ? 'in a hot pool on ' : 'on the shelf of ';
+    return `${where}${name}, ${compassOf(isl.x, isl.z)}`;
 }
 
 // photo points, hull and penalties -> score

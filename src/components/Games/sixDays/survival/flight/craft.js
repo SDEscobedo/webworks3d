@@ -1,12 +1,15 @@
 // Six Days: the time-travel craft and its camera (pure logic, no three.js).
-// Third-person arcade flight: steer (yaw), throttle, climb/dive, a short
-// boost; the craft can skim and dip into the water. The camera is a gimbal
-// that tilts toward the subject; the photo score is a pure function.
+// Third-person arcade flight in 3D: the stick pitches the nose up or down
+// (the craft climbs or dives along its nose) and turns it left or right
+// (with bank); a separate throttle sets the speed; a short boost. Near hover
+// small lift thrusters still move it up and down. The craft collides with
+// the terrain (scrape or crash) and with the water when it hits it steeply.
+// The camera is a gimbal that tilts toward the subject.
 //
 // Flight input (from the runner, all in craft terms):
-//   { mx: steer -1..1 (right +), my: throttle -1..1, climb: -1..1,
+//   { mx: turn -1..1 (right +), pitch: -1..1 (nose up +), my: throttle -1..1,
 //     camera: bool (held = framing), boost: bool, sonar: bool, light: bool }
-// sonar and light are edges: true on the step the button went down.
+// (climb is accepted as an old name for pitch.) sonar and light are edges.
 import { clamp, clamp01 } from '../core.js';
 
 export const CRAFT = {
@@ -14,40 +17,45 @@ export const CRAFT = {
     turnRate: 1.55, // rad/s
     yawAccel: 6,
     accel: 2.2, // speed response (1/s)
-    climbSpeed: 9,
-    climbAccel: 3,
+    pitchMax: 0.85, // rad, nose angle at full stick
+    pitchRate: 3.2, // attitude response (1/s)
+    hoverLift: 6, // vertical speed of the lift thrusters at hover
     boostSpeed: 24,
     boostTime: 0.6,
     boostCost: 0.18,
     frameSlow: 0.4, // speed factor while framing a photo
     frameTurn: 0.45,
     waterDrag: 0.55, // speed factor under water
-    clearance: 1.2, // above the terrain
-    scrapeSpeed: 9,
+    clearance: 1.0, // hull clearance over the terrain
+    bump: 2.5, // speed into the ground that starts to hurt
+    crashSpeed: 8, // speed into the ground (or water) that wrecks the craft
+    waterHurt: 9, // a full-stick dive at cruise speed (about 8) is still safe // vertical speed into the water that hurts
+    waterCrash: 17,
     energyRegen: 0.05,
     sonarCost: 0.22,
     sonarCooldown: 1.4,
     sonarRange: 100,
     sonarSpeed: 70, // ring growth, units/s
     revealTime: 5,
+    scanTime: 7, // how long a ping shows the direction of all unrecorded life
     batteryDrain: 1 / 45,
     batteryRegen: 1 / 100,
     focusTime: 0.6, // the focus ring closes over this
     halfFov: 0.5, // rad, horizontal half field of the viewfinder
-    pitchMin: -1.35, pitchMax: 1.25,
+    gimbalMin: -1.35, gimbalMax: 1.25,
     gimbalRate: 5,
 };
 
 export function createCraft(x = 0, y = 14, z = 0, yaw = 0) {
     return {
-        x, y, z, yaw,
+        x, y, z, yaw, pitch: 0,
         speed: CRAFT.cruise, vy: 0, yawRate: 0,
-        px: 0, py: 0, pz: 0, // external push velocity (shock waves, gusts)
+        px: 0, py: 0, pz: 0, // external push velocity (shock waves, gusts, bounces)
         boostT: 0, bank: 0, wet: false,
         energy: 1, battery: 1, light: false,
         sonarT: -1, sonarCd: 0, sonarX: 0, sonarZ: 0,
         framing: false, frameT: 0, focus: 0, steady: 1, aimPitch: -0.35, target: null,
-        shotCd: 0, scrapeCd: 0,
+        shotCd: 0, scrapeCd: 0, safeT: 0, high: 0,
     };
 }
 
@@ -55,15 +63,23 @@ export const fwdX = (yaw) => Math.sin(yaw);
 export const fwdZ = (yaw) => -Math.cos(yaw);
 export const wrapAngle = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 
+// hull points in craft terms: [forward, right]
+const HULL = [[2.4, 0], [-1.8, 0], [-0.4, 2.6], [-0.4, -2.6]];
+
 // advance the craft one step; returns events as an array of [type, data]
+//   opts.top: altitude where a gentle push down starts (no hard wall)
+//   opts.safe: altitude above which the haze is dangerous (c.high 0..1)
 export function stepCraft(c, inp, dt, world, opts = {}) {
     const ev = [];
-    const ceiling = opts.ceiling ?? 80;
+    const top = opts.top ?? 110;
     const frame = c.framing ? CRAFT.frameSlow : 1;
-    // yaw: smoothed turn rate
+    // turn: smoothed turn rate
     const wantRate = clamp(inp.mx || 0, -1, 1) * CRAFT.turnRate * (c.framing ? CRAFT.frameTurn : 1);
     c.yawRate += (wantRate - c.yawRate) * (1 - Math.exp(-CRAFT.yawAccel * dt));
     c.yaw = wrapAngle(c.yaw + c.yawRate * dt);
+    // pitch: the stick sets the nose angle; released, the nose levels
+    const pin = clamp(inp.pitch ?? inp.climb ?? 0, -1, 1);
+    c.pitch += (pin * CRAFT.pitchMax * (c.framing ? 0.5 : 1) - c.pitch) * (1 - Math.exp(-CRAFT.pitchRate * dt));
     // throttle and boost
     if (inp.boost && c.boostT <= 0 && c.energy >= CRAFT.boostCost) {
         c.energy -= CRAFT.boostCost;
@@ -75,30 +91,63 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
     const wet = c.y < 0;
     if (wet) want *= CRAFT.waterDrag;
     c.speed += (want - c.speed) * (1 - Math.exp(-(c.boostT > 0 ? 8 : CRAFT.accel) * dt));
-    // climb / dive
-    const vyWant = clamp(inp.climb || 0, -1, 1) * CRAFT.climbSpeed * (wet ? 0.6 : 1);
-    c.vy += (vyWant - c.vy) * (1 - Math.exp(-CRAFT.climbAccel * dt));
+    // the craft moves along its nose; near hover the lift thrusters help
+    const hover = 1 - clamp01(c.speed / CRAFT.cruise);
+    const hs = c.speed * Math.cos(c.pitch);
+    c.vy = c.speed * Math.sin(c.pitch) + hover * pin * CRAFT.hoverLift * (wet ? 0.6 : 1);
     // pushes decay
     const pd = Math.exp(-1.6 * dt);
     c.px *= pd; c.py *= pd; c.pz *= pd;
-    c.x += (fwdX(c.yaw) * c.speed + c.px) * dt;
-    c.z += (fwdZ(c.yaw) * c.speed + c.pz) * dt;
-    c.y += (c.vy + c.py) * dt;
-    // water entry and exit
-    if (wet !== (c.y < 0)) ev.push(['splash', { x: c.x, z: c.z, into: c.y < 0 }]);
+    // the top of the sky: a gentle push down, no wall
+    if (c.y > top) c.py -= ((c.y - top) * 3 + Math.max(0, c.y - top - 4) * 12) * dt;
+    c.x += (fwdX(c.yaw) * hs + c.px) * dt;
+    c.z += (fwdZ(c.yaw) * hs + c.pz) * dt;
+    const vyAll = c.vy + c.py;
+    c.y += vyAll * dt;
+    c.high = opts.safe ? clamp01((c.y - opts.safe) / 25) : 0;
+    c.safeT = Math.max(0, c.safeT - dt);
+    // water: skimming is fine; hitting it steeply hurts or wrecks the craft
+    if (wet !== (c.y < 0)) {
+        const into = c.y < 0, down = -vyAll;
+        ev.push(['splash', { x: c.x, z: c.z, into, hard: into && down > CRAFT.waterHurt }]);
+        if (into && c.safeT <= 0) {
+            if (down > CRAFT.waterCrash) ev.push(['crash', { x: c.x, y: 0, z: c.z, water: true }]);
+            else if (down > CRAFT.waterHurt) { ev.push(['scrape', { x: c.x, y: 0, z: c.z, sev: (down - CRAFT.waterHurt) / (CRAFT.waterCrash - CRAFT.waterHurt), water: true }]); c.py += down * 0.5; }
+        }
+    }
     c.wet = c.y < 0;
-    // terrain and ceiling
-    const floor = world.height(c.x, c.z) + CRAFT.clearance;
-    if (c.y < floor) {
-        const hard = c.vy < -4 || c.speed > CRAFT.scrapeSpeed;
-        c.y = floor;
-        if (c.vy < 0) c.vy = 0;
-        if (c.py < 0) c.py = 0;
+    // terrain: the hull points against the heightfield
+    const fx = fwdX(c.yaw), fz = fwdZ(c.yaw), sp = Math.sin(c.pitch);
+    let pen = 0, hx = c.x, hz = c.z;
+    for (const [f, r] of HULL) {
+        const x = c.x + fx * f - fz * r, z = c.z + fz * f + fx * r;
+        const y = c.y + sp * f + Math.sin(c.bank) * r * 0.5;
+        const p = world.height(x, z) + CRAFT.clearance * (f === 0 && r === 0 ? 1 : 0.5) - y;
+        if (p > pen) { pen = p; hx = x; hz = z; }
+    }
+    const pc = world.height(c.x, c.z) + CRAFT.clearance - c.y;
+    if (pc > pen) { pen = pc; hx = c.x; hz = c.z; }
+    if (pen > 0) {
+        // the ground's normal under the contact
+        const gx = (world.height(hx + 0.8, hz) - world.height(hx - 0.8, hz)) / 1.6;
+        const gz = (world.height(hx, hz + 0.8) - world.height(hx, hz - 0.8)) / 1.6;
+        const nl = Math.hypot(gx, 1, gz), nx = -gx / nl, ny = 1 / nl, nz = -gz / nl;
+        const vx = fx * hs + c.px, vz = fz * hs + c.pz;
+        const vn = -(vx * nx + vyAll * ny + vz * nz); // speed into the ground
+        c.x += nx * pen; c.y += ny * pen; c.z += nz * pen;
+        if (vn > 0) {
+            // bounce off and lose speed
+            c.px += nx * vn * 1.3; c.py += ny * vn * 1.1; c.pz += nz * vn * 1.3;
+            c.speed *= 1 - 0.5 * clamp01(vn / CRAFT.crashSpeed);
+            if (c.pitch < 0.15 && ny > 0.4) c.pitch = 0.15;
+        }
         c.scrapeCd -= dt;
-        if (hard && c.scrapeCd <= 0) { c.scrapeCd = 0.8; ev.push(['scrape', { x: c.x, y: c.y, z: c.z }]); }
-        c.speed *= 0.97;
+        if (c.safeT <= 0 && vn > CRAFT.crashSpeed) ev.push(['crash', { x: hx, y: c.y, z: hz }]);
+        else if (c.safeT <= 0 && vn > CRAFT.bump && c.scrapeCd <= 0) {
+            c.scrapeCd = 0.6;
+            ev.push(['scrape', { x: hx, y: c.y, z: hz, sev: clamp01((vn - CRAFT.bump) / (CRAFT.crashSpeed - CRAFT.bump)) }]);
+        }
     } else c.scrapeCd = Math.max(0, c.scrapeCd - dt);
-    if (c.y > ceiling) { c.y = ceiling; if (c.vy > 0) c.vy = 0; }
     // keep inside the world: turn back softly at the edge
     const r = Math.hypot(c.x, c.z), R = world.radius;
     if (r > R) {
@@ -130,6 +179,14 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
         } else ev.push(['denied']);
     }
     return ev;
+}
+
+// a crash the hull survives: the craft is set back up, safe for a moment
+export function recoverCraft(c, world) {
+    c.y = Math.max(c.y, world.height(c.x, c.z) + 12, 12);
+    c.pitch = 0; c.speed = CRAFT.cruise * 0.5; c.px = c.py = c.pz = 0; c.yawRate = 0; c.vy = 0;
+    c.framing = false; c.target = null; c.focus = 0; c.boostT = 0;
+    c.safeT = 2.5;
 }
 
 // ---------- photography ----------
@@ -174,7 +231,7 @@ export function updateFraming(c, inp, dt, subjects) {
     const ev = [];
     c.shotCd = Math.max(0, c.shotCd - dt);
     // steadiness: low turn rate and low speed changes, smoothed
-    const unsteady = Math.min(1, Math.abs(c.yawRate) / 0.9 + Math.abs(c.vy) / 9 * 0.5 + Math.hypot(c.px, c.pz, c.py) / 10 + (c.boostT > 0 ? 1 : 0));
+    const unsteady = Math.min(1, Math.abs(c.yawRate) / 0.9 + Math.abs(c.vy) / 9 * 0.5 + Math.abs(c.pitch) * 0.3 + Math.hypot(c.px, c.pz, c.py) / 10 + (c.boostT > 0 ? 1 : 0));
     c.steady += (1 - unsteady - c.steady) * (1 - Math.exp(-4 * dt));
     if (inp.camera) {
         if (!c.framing) { c.framing = true; c.frameT = 0; c.focus = 0; c.target = null; ev.push(['frame']); }
@@ -187,7 +244,7 @@ export function updateFraming(c, inp, dt, subjects) {
             if (k < bestK) { bestK = k; best = s; bestV = v; }
         }
         if ((best && best.id) !== (c.target && c.target.id)) { c.target = best; c.focus = 0; }
-        const want = best ? clamp(bestV.pitch, CRAFT.pitchMin, CRAFT.pitchMax) : -0.35;
+        const want = best ? clamp(bestV.pitch, CRAFT.gimbalMin, CRAFT.gimbalMax) : -0.35;
         c.aimPitch += (want - c.aimPitch) * (1 - Math.exp(-CRAFT.gimbalRate * dt));
         // the focus ring closes while the frame is steady enough
         const rate = c.steady > 0.35 ? 1 : 0.35;
@@ -226,6 +283,7 @@ export function flyTo(c, x, y, z, { slowAt = 25, minSpeed = -0.6 } = {}) {
     // slow down when the target is close or behind
     let my = d < slowAt ? clamp(-1 + (d / slowAt) * 1.2, minSpeed, 0.2) : 0.4;
     if (Math.abs(dyaw) > 1.2) my = Math.min(my, -0.4);
-    const climb = clamp((y - c.y) * 0.4, -1, 1);
-    return { mx, my, climb, d, dyaw };
+    // nose up or down toward the height wanted
+    const climb = clamp((y - c.y) * 0.25, -1, 1);
+    return { mx, my, climb, pitch: climb, d, dyaw };
 }

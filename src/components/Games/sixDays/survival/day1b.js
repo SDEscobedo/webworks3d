@@ -10,7 +10,7 @@ import { createRng, clamp01 } from './core.js';
 import { createWorld, placeSites } from './flight/world.js';
 import { createMissionBase, missionScore, meanStars, dodge } from './flight/mission.js';
 import { flyTo, viewOf, fwdX, fwdZ } from './flight/craft.js';
-import { photoBot, avoidTerrain } from './day1a.js';
+import { photoBot, avoidTerrain, guidedStart } from './day1a.js';
 
 const HYP = 'Scene for the preprint\'s hypothesis; stylized.';
 export const COLONIES_1B = [
@@ -69,7 +69,7 @@ export function createDay1BSim(seed = 1) {
         aimed: () => 0.22,
         lightning: [8, 16],
         // the cloud deck holds you down until the break opens
-        ceiling: (s) => (s.gap && Math.hypot(s.craft.x - s.gap.x, s.craft.z - s.gap.z) < s.gap.r) || s.craft.y > DAY1B.cloudBase ? 130 : DAY1B.cloudBase - 4,
+        ceiling: (s) => (s.gap && Math.hypot(s.craft.x - s.gap.x, s.craft.z - s.gap.z) < s.gap.r) || s.craft.y > DAY1B.cloudBase ? 130 : DAY1B.cloudBase - 8,
         timeLimit: DAY1B.timeLimit,
         ambient: () => 1, // daylight
         subjects(s) {
@@ -105,6 +105,8 @@ export function createDay1BSim(seed = 1) {
         const survives = byDepth.indexOf(p) < Math.ceil(spots.length / 2);
         sim.sites.push({ ...sp, kind: 'colony', x: p.x, y: p.y, z: p.z, r: 6, near: 7, far: 24, found: true, survives, fate: 0, react: 0, fateAt: rng() * DAY1B.fateStagger, island: p.island, seed: Math.floor(rng() * 1e6) });
     });
+    for (const st of sim.sites) st.hint = sim.hintFor(st).replace('on the shelf of ', 'on the shore of ');
+    guidedStart(sim, sim.world, sim.sites.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0], 70, 16);
     sim.sun = sun;
     sim.lightNeeded = false;
     sim.heat = 0;
@@ -209,7 +211,7 @@ export function day1BBot(sim) {
                 const a = i / 32 * Math.PI * 2;
                 for (const r of [0, 15, 30, 50, 80, 120, 160]) {
                     const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
-                    if (r >= bd || sim.world.height(x, z) > -5 || sim.sites.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + 10) || Math.hypot(x, z) > 280) continue;
+                    if (r >= bd || sim.world.height(x, z) > -5 || [0, 1.57, 3.14, 4.71].some((q) => sim.world.height(x + Math.cos(q) * 8, z + Math.sin(q) * 8) > -3.5) || sim.sites.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + 10) || Math.hypot(x, z) > 280) continue;
                     bd = r; best = { x, z };
                 }
             }
@@ -223,7 +225,8 @@ export function day1BBot(sim) {
         const y = b.coolSpot.cloud && !ev ? 22 : -2.2;
         const f = flyTo(c, sp.x, y, sp.z, { slowAt: 10 });
         if (b.coolSpot.cloud && !ev) return avoidTerrain(sim, { ...out, mx: f.mx, my: f.d < sp.r * 0.4 ? 0 : f.my, climb: f.climb });
-        return avoidTerrain(sim, { ...out, mx: f.mx, my: f.d < 6 ? -1 : f.my, climb: f.d < 20 ? -1 : f.climb });
+        // a shallow glide into the water: a steep dive would hurt the hull
+        return avoidTerrain(sim, { ...out, mx: f.mx, my: f.d < 6 ? -1 : Math.min(f.my, 0), climb: Math.max(-0.45, f.d < 20 ? -1 : f.climb) });
     }
     if (sim.phase === 'sun') {
         const ev = dodge(sim);

@@ -63,7 +63,9 @@ export function createDay1ASim(seed = 1) {
         debrisEvery: (s) => s.phase === 'portal' ? 1.7 : 7.5 - 2.5 * Math.min(1, s.t / 180),
         aimed: (s) => s.phase === 'portal' ? 0.45 : 0.3,
         lightning: [4, 10],
-        ceiling: () => 70,
+        ceiling: () => 100, // a gentle push down above this
+        safeAlt: 55, // above this the haze is thick and the bombardment finds you
+        needsLamp: true,
         timeLimit: DAY1A.timeLimit,
         ambient: (s, site) => site.where === 'pool' ? 0.35 : 0,
         subjects: (s) => s.sites,
@@ -91,6 +93,9 @@ export function createDay1ASim(seed = 1) {
         if (sim.sites.some((s) => Math.hypot(s.x - x, s.z - z) < 16)) continue;
         sim.plumes.push({ x, y: world.height(x, z), z, r: 3.2, h: 26, bare: true });
     }
+    for (const st of sim.sites) st.hint = sim.hintFor(st);
+    // the guided start: begin over open water, facing a nearby vent field
+    guidedStart(sim, world, sim.sites.find((q) => q.kind === 'chimney') || sim.sites[0]);
     sim.portal = null;
     sim.species = SPECIES_1A.length;
     sim.need = DAY1A.need;
@@ -124,6 +129,27 @@ export function createDay1ASim(seed = 1) {
     return sim;
 }
 
+// put the craft over open water some way off a site, facing it, and start
+// the guided steps there
+export function guidedStart(sim, world, site, dist = 80, y = 18) {
+    if (!site) return;
+    const c = sim.craft;
+    let best = null, bestK = -Infinity;
+    for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2;
+        const x = site.x + Math.cos(a) * dist, z = site.z + Math.sin(a) * dist;
+        if (Math.hypot(x, z) > world.radius - 30) continue;
+        // clear air on the way in, open water under the start
+        let k = -world.height(x, z) * 0.2;
+        for (let f = 0.1; f < 0.8; f += 0.1) k -= Math.max(0, world.height(x + (site.x - x) * f, z + (site.z - z) * f) - (y - 6)) * 2;
+        if (k > bestK) { bestK = k; best = { x, z }; }
+    }
+    if (!best) return;
+    c.x = best.x; c.z = best.z; c.y = y;
+    c.yaw = Math.atan2(site.x - c.x, -(site.z - c.z));
+    sim.startTutorial(site);
+}
+
 // ---------- the scripted bot ----------
 // Visits the kinds nearest-first, frames each from about 40 degrees above,
 // waits for focus and a steady frame, shoots; dodges debris; then flies to
@@ -147,9 +173,14 @@ export function photoSpot(c, s, world, elevDeg = 42) {
 export function avoidTerrain(sim, inp) {
     const c = sim.craft;
     let need = -Infinity;
-    for (const d of [6, 14, 24, 36]) need = Math.max(need, sim.world.height(c.x + Math.sin(c.yaw) * d * Math.max(0.4, c.speed / 11), c.z - Math.cos(c.yaw) * d * Math.max(0.4, c.speed / 11)) + 4);
+    const clear = (h) => h + (h < -1 ? 2.5 : 5); // less margin over the sea floor
+    for (const d of [4, 8, 14, 24, 36]) need = Math.max(need, clear(sim.world.height(c.x + Math.sin(c.yaw) * d * Math.max(0.5, c.speed / 11), c.z - Math.cos(c.yaw) * d * Math.max(0.5, c.speed / 11))));
+    need = Math.max(need, sim.world.height(c.x, c.z) + 2.5);
     if (need > c.y) inp.climb = 1;
-    if (need > c.y + 6) inp.my = Math.min(inp.my, -0.6);
+    else if (need > 1 && need + 8 > c.y) inp.climb = Math.max(inp.climb ?? 0, (need + 8 - c.y) / 8 - 0.6); // no steep dives near the ground
+    if (need > c.y + 4) inp.my = Math.min(inp.my, -0.6);
+    // never dive steeply into the water
+    if (c.y < 8 && (inp.climb ?? 0) < -0.5 && c.speed > 6) inp.climb = -0.5;
     return inp;
 }
 

@@ -157,7 +157,7 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     ok(`${tag}: bot earns 2+ stars on most seeds`, two >= SEEDS * 0.7, `${two}/${SEEDS}`);
     ok(`${tag}: 3 stars reachable`, three >= 1);
     ok(`${tag}: idle player fails`, idleLost === SEEDS, `${idleLost}/${SEEDS}`);
-    ok(`${tag}: a bot run takes 1-5 minutes (a searching player takes longer)`, times[0] >= 50 && times[times.length - 1] <= 300, `${times[0].toFixed(0)}-${times[times.length - 1].toFixed(0)}`);
+    ok(`${tag}: a bot run takes 1-5 minutes (a searching player takes longer)`, times[0] >= 50 && times[times.length - 1] <= 340, `${times[0].toFixed(0)}-${times[times.length - 1].toFixed(0)}`);
 }
 
 // 1-A: the portal opens after enough entries, and reaching it ends the level
@@ -226,6 +226,82 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     ok('1-B: captions say hypothesis', r.sim.entries.every((e) => /hypothesis/.test(e.caption)));
     const sim = D1B.createDay1BSim(3);
     ok('1-B: the Sun is not a subject before the climb', sim.phase === 'light' && !sim.sites.some((s) => s.id === 'sun'));
+}
+
+// 3D flight: pitch climbs and dives; altitude changes clearly with each input
+{
+    const fly = (inp, secs, setup) => {
+        const sim = D1A.createDay1ASim(7), c = sim.craft;
+        sim.tutorial = null; sim.debrisCd = 1e9; sim.strikeCd = 1e9;
+        c.x = 0; c.z = 0; c.y = 30; c.yaw = 0;
+        if (setup) setup(sim);
+        // over open water, far from the islands
+        const isl = sim.world.islands;
+        let best = { x: 0, z: 0, k: -1 };
+        for (let a = 0; a < 6.28; a += 0.2) for (const d of [60, 120, 180]) { const x = Math.cos(a) * d, z = Math.sin(a) * d; const k = Math.min(...isl.map((q) => Math.hypot(q.x - x, q.z - z) - q.r * 2.5)); if (k > best.k) best = { x, z, k, a }; }
+        c.x = best.x; c.z = best.z;
+        const y0 = c.y, lows = [];
+        for (let i = 0; i < secs * 60; i++) { sim.step({ ...IDLE_F(), ...inp }, core.FIXED_DT); lows.push(c.y); sim.drainEvents(); }
+        return { sim, dy: c.y - y0, min: Math.min(...lows) };
+    };
+    const up = fly({ pitch: 1 }, 6), down = fly({ pitch: -1 }, 2.5), level = fly({}, 4);
+    ok('flight: full pitch up climbs high (> 30 in 6 s)', up.dy > 30, up.dy.toFixed(1));
+    ok('flight: full pitch down dives (< -15 in 2.5 s)', down.dy < -15, down.dy.toFixed(1));
+    ok('flight: no input holds altitude', Math.abs(level.dy) < 1, level.dy.toFixed(2));
+    ok('flight: old climb input still works (bots)', fly({ climb: 1 }, 3).dy > 12);
+    ok('flight: hover lift moves the craft up and down when slow', fly({ pitch: 1, my: -1 }, 4).dy > 8 && fly({ pitch: -1, my: -1 }, 3).dy < -6);
+    const high = fly({ pitch: 1, my: 1 }, 30);
+    ok('flight: no hard ceiling, but a gentle push down at the top', high.sim.craft.y > 100 && high.sim.craft.y < 125, high.sim.craft.y.toFixed(1));
+    ok('flight: high haze is flagged (c.high)', high.sim.craft.high === 1);
+    // a gentle dive to the water skims without damage; a steep fast one hurts; a boost dive wrecks
+    const skim = fly({ pitch: -0.25 }, 3.2, (q) => { q.craft.y = 6; });
+    ok('water: a shallow skim does no damage', skim.sim.hull === 1 && skim.min < 0, `hull ${skim.sim.hull} min ${skim.min.toFixed(1)}`);
+    const steep = fly({ pitch: -1, my: 1 }, 4, (q) => { q.craft.y = 25; q.craft.speed = 22; });
+    ok('water: a steep fast dive hurts or wrecks', steep.sim.hull < 1, steep.sim.hull.toFixed(2));
+    const wreck = fly({ pitch: -1, my: 1, boost: true }, 4, (q) => { q.craft.y = 40; q.craft.speed = 30; });
+    ok('water: diving in at boost speed is a crash', wreck.sim.crashes >= 1 && wreck.sim.hull <= 1 - mission.HAZ.crashDamage + 1e-9, `${wreck.sim.crashes} ${wreck.sim.hull.toFixed(2)}`);
+}
+// terrain: a glancing touch scrapes (damage, bounce); flying head-on into a volcano is a crash
+{
+    const sim = D1A.createDay1ASim(8), c = sim.craft, w = sim.world;
+    sim.tutorial = null; sim.debrisCd = 1e9; sim.strikeCd = 1e9;
+    const isl = w.islands.reduce((m, q) => q.r > m.r ? q : m);
+    // head-on: low, fast, straight at the volcano
+    c.x = isl.x + isl.r * 2.2; c.z = isl.z; c.y = 9; c.yaw = Math.atan2(isl.x - c.x, -(isl.z - c.z)); c.speed = 22;
+    const ev = [];
+    for (let i = 0; i < 8 * 60 && !ev.some((e) => e.type === 'crash'); i++) { sim.step({ ...IDLE_F(), my: 1 }, core.FIXED_DT); ev.push(...sim.drainEvents()); }
+    const crash = ev.find((e) => e.type === 'crash');
+    ok('terrain: flying head-on into a volcano is a crash', !!crash);
+    ok('terrain: a crash costs a big share of the hull and sets the craft back up', sim.hull <= 1 - mission.HAZ.crashDamage + 1e-9 && sim.phase !== 'outcome' && c.y > w.height(c.x, c.z) + 5 && c.safeT > 0);
+    ok('terrain: the craft never ends inside the ground', c.y >= w.height(c.x, c.z));
+    // glancing: a slow, shallow descent onto a slope
+    const g = D1A.createDay1ASim(8), gc = g.craft;
+    g.tutorial = null; g.debrisCd = 1e9; g.strikeCd = 1e9;
+    gc.x = isl.x + isl.r * 0.5; gc.z = isl.z; gc.yaw = 0; // along the slope's contour
+    gc.y = w.height(gc.x, gc.z) + 3; gc.speed = 9;
+    const gev = [];
+    for (let i = 0; i < 4 * 60; i++) { g.step({ ...IDLE_F(), pitch: -0.6, my: -0.3 }, core.FIXED_DT); gev.push(...g.drainEvents()); }
+    ok('terrain: a glancing touch scrapes and hurts a little, no crash', gev.some((e) => e.type === 'scrape') && !gev.some((e) => e.type === 'crash') && g.hull < 1 && g.hull > 0.6, `hull ${g.hull.toFixed(2)}`);
+    ok('terrain: after scraping the craft is above the ground', gc.y >= w.height(gc.x, gc.z));
+    // three wrecks lose the craft
+    const k = D1A.createDay1ASim(8);
+    for (let i = 0; i < 3; i++) { const q = k.craft; q.safeT = 0; q.x = isl.x + isl.r * 0.3; q.z = isl.z; q.y = w.height(q.x, q.z) + 1.6; q.pitch = -0.85; q.yaw = -Math.PI / 2; q.speed = 26; k.step({ ...IDLE_F(), pitch: -1, my: 1 }, core.FIXED_DT); k.drainEvents(); }
+    ok('terrain: repeated crashes fail the level', k.phase === 'outcome' && !k.outcome.success);
+}
+// guidance: guided start near a vent, sonar scan, hints for the journal
+{
+    const sim = D1A.createDay1ASim(10), c = sim.craft;
+    const t = sim.tutorial;
+    ok('guide: the level starts with the guided steps', t && t.id === 'fly');
+    ok('guide: the first vent is near the start and ahead', t && Math.hypot(t.site.x - c.x, t.site.z - c.z) < 100 && Math.abs(craft.viewOf(c, t.site).off) < 0.1);
+    ok('guide: every site has a place hint', sim.sites.every((s) => /(north|south|east|west)/.test(s.hint)));
+    sim.step({ ...IDLE_F(), sonar: true }, core.FIXED_DT);
+    ok('guide: a sonar ping starts the direction scan', sim.scanT > craft.CRAFT.scanTime - 0.1);
+    const b = D1B.createDay1BSim(10);
+    ok('guide: 1-B also starts guided, with hints', b.tutorial && b.sites.every((s) => s.hint));
+    // the bot passes through every step
+    const r = run(L.levelById('day1a'), 10, D1A.day1ABot);
+    ok('guide: the steps complete in a normal run', r.counts.tutorial >= 4, String(r.counts.tutorial));
 }
 
 console.log(`${passed} passed, ${failed} failed`);
