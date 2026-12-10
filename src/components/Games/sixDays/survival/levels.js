@@ -1,0 +1,71 @@
+// Six Days survival: the level list (pure data and logic, no three.js).
+// One entry per day of the preprint's table, in order. A playable level
+// names its logic (createSim, bot) and the key of its view (views.js, the
+// three.js part, loaded only in the browser). The other days are listed as
+// "coming soon" so the map shows them locked; to add one, write its logic
+// module and view, then fill in its entry here.
+// A day may hold several levels (part 'A', 'B', ...); a later part unlocks
+// when the one named in `requires` has been completed. kind 'flight' levels
+// are craft missions (FlightPlay.vue, lazy-loaded views in flight/);
+// the others are the creature levels (LevelPlay.vue).
+import { DAYS } from '../timeline.js';
+import { createDay1Sim, day1Bot } from './day1.js';
+import { createDay5Sim, day5Bot } from './day5.js';
+
+const LEVELS = [
+    {
+        id: 'day1', day: 1, title: 'Dark Waters to the Clearing', playable: true, kind: 'flight',
+        createSim: createDay1Sim, bot: day1Bot, view: 'day1',
+        mission: 'Photograph the vent life in the dark, live through the Great Clearing, then photograph life meeting the light and the Sun (hypothesis)',
+        missionShort: 'Dark waters, the clearing',
+        globeT: 4.4e9, // the hazy early Earth at the axis start
+    },
+    { id: 'day2', day: 2, title: 'The expanse', playable: false, globeT: 3.8e9 },
+    { id: 'day3', day: 3, title: 'Dry land and seed', playable: false, globeT: 2.3e9 },
+    { id: 'day4', day: 4, title: 'Lights for seasons', playable: false, globeT: 355e6 },
+    {
+        id: 'day5', day: 5, title: 'Swarms in the waters, flying creatures', playable: true,
+        createSim: createDay5Sim, bot: day5Bot, view: 'day5',
+        flourishLabel: 'Hunt the swarms', crisisLabel: 'The asteroid (K–Pg)',
+        globeT: 120e6,
+        controls: { move: 'Swim / fly', action: 'Dash bite', airAction: 'Hold: dive', crisisAction: 'Hold: land' },
+        threatEdge: 'bottom', // the burning front comes from behind the camera
+    },
+    { id: 'day6', day: 6, title: 'The land fauna', playable: false, globeT: 60e6 },
+].map((l) => ({ ...l, data: DAYS[l.day - 1] }));
+
+export default LEVELS;
+export const levelById = (id) => LEVELS.find((l) => l.id === id) || null;
+export const levelsOfDay = (day) => LEVELS.filter((l) => l.day === day);
+// a level is open when it is playable and the part it requires is done
+export const isUnlocked = (lv, progress) => !!lv && lv.playable && (!lv.requires || !!(progress && progress[lv.requires] && progress[lv.requires].stars > 0));
+export const nextPlayable = (id) => {
+    const i = LEVELS.findIndex((l) => l.id === id);
+    return LEVELS.slice(i + 1).find((l) => l.playable) || null;
+};
+
+// ---------- progress (stars and best scores) in localStorage ----------
+const KEY = 'webworks3d.sixDays.progress';
+export function loadProgress(storage) {
+    try {
+        const s = storage || globalThis.localStorage;
+        const p = JSON.parse(s.getItem(KEY) || '{}');
+        if (!p || typeof p !== 'object') return {};
+        // day 1 was two levels (1-A, 1-B); completing 1-B completed the day
+        if (!p.day1 && p.day1b) p.day1 = { ...p.day1b };
+        return p;
+    } catch (e) { return {}; }
+}
+// record an outcome; returns { progress, newBest }
+export function recordOutcome(id, outcome, storage) {
+    const progress = loadProgress(storage);
+    const cur = progress[id] || { stars: 0, best: 0, plays: 0 };
+    const newBest = outcome.score > cur.best;
+    progress[id] = {
+        stars: Math.max(cur.stars, outcome.stars),
+        best: Math.max(cur.best, outcome.score),
+        plays: cur.plays + 1,
+    };
+    try { (storage || globalThis.localStorage).setItem(KEY, JSON.stringify(progress)); } catch (e) { /* storage unavailable */ }
+    return { progress, newBest };
+}

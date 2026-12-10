@@ -3,6 +3,8 @@
 // page sizes it) and shows the globe at a point on the timeline. The page
 // drives the time with setU(u) (u = 0 at 4.5 Ga, 1 today; see timeline.js)
 // and receives HUD updates through onHud. Call dispose() when leaving.
+// opts.sound: a shared sound (sound.js) owned by the page; without it the
+// globe makes and disposes its own.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { stateAt, tOf, uOf, extinctionCue, dayAt, epochAt, EXTINCTIONS, DAYS, formatAgo, clamp01 } from './timeline.js';
@@ -19,7 +21,7 @@ const START_U = uOf(4.0e9);
 const DAY_US = DAYS.slice(1).map((d) => uOf(d.openFrom));
 const EXT_US = EXTINCTIONS.map((e) => uOf(e.T));
 
-export function createGame(container, onHud) {
+export function createGame(container, onHud, opts = {}) {
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
@@ -30,7 +32,8 @@ export function createGame(container, onHud) {
     container.appendChild(renderer.domElement);
 
     const assets = createAssets();
-    const sound = createSound();
+    const ownSound = !opts.sound;
+    const sound = opts.sound || createSound();
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 1000);
     const stars = createStarSphere(assets, 2200, 400);
@@ -84,6 +87,7 @@ export function createGame(container, onHud) {
         time: 0, // seconds of animation (clouds, magma)
         autoRotate: true,
         lastInteract: -10,
+        fly: null, // { from, to, t, dur, done }
     };
     let state = stateAt(s.u);
     let cue = extinctionCue(s.u);
@@ -112,11 +116,11 @@ export function createGame(container, onHud) {
         return list.some((x) => x > lo && x <= hi);
     }
 
-    function setU(u, fromPlay) {
+    function setU(u, fromPlay, quiet) {
         const prev = s.u;
         s.u = clamp01(u);
         // sounds only for gradual moves, not jumps
-        if (Math.abs(s.u - prev) < 0.03) {
+        if (!quiet && Math.abs(s.u - prev) < 0.03) {
             if (crossed(EXT_US, prev, s.u)) sound.extinction();
             if (crossed(DAY_US, prev, s.u)) sound.day();
         }
@@ -128,6 +132,14 @@ export function createGame(container, onHud) {
     function update(dt) {
         s.time += dt;
         hudTimer -= dt;
+        if (s.fly) {
+            const f = s.fly;
+            f.t = Math.min(f.dur, f.t + dt);
+            const k = f.t / f.dur, e = k * k * (3 - 2 * k);
+            setU(f.from + (f.to - f.from) * e, true, true);
+            globe.spin.rotation.y += dt * 2.2 * Math.sin(Math.PI * k); // a flourish of spin
+            if (f.t >= f.dur) { s.fly = null; pushHud(true); if (f.done) f.done(); }
+        }
         if (s.playing) {
             const next = s.u + dt / PLAY_SECONDS;
             setU(next, true);
@@ -178,10 +190,18 @@ export function createGame(container, onHud) {
         stopPlay() {
             if (s.playing) { s.playing = false; sound.stopAll(); pushHud(true); }
         },
+        // animate the globe to u over `seconds`, then call done
+        flyTo(u, seconds = 1.4, done = null) {
+            s.playing = false;
+            s.fly = { from: s.u, to: clamp01(u), t: 0, dur: Math.max(0.01, seconds), done };
+            sound.day();
+        },
+        cancelFly() { s.fly = null; },
         toggleAutoRotate() { s.autoRotate = !s.autoRotate; return s.autoRotate; },
         // hidden tab: stop playback and rendering; visible again: render
         pause() {
             s.playing = false;
+            if (s.fly) { const f = s.fly; s.fly = null; setU(f.to, false); if (f.done) f.done(); }
             s.hidden = true;
             sound.stopAll();
             stop();
@@ -201,8 +221,10 @@ export function createGame(container, onHud) {
             stop();
             if (ro) ro.disconnect();
             controls.dispose();
-            const audioCtx = sound.dispose();
-            if (import.meta.env.DEV) window.__sixDaysLastAudio = audioCtx;
+            if (ownSound) {
+                const audioCtx = sound.dispose();
+                if (import.meta.env.DEV) window.__sixDaysLastAudio = audioCtx;
+            } else sound.stopAll();
             scene.clear();
             assets.dispose();
             renderer.renderLists.dispose();
