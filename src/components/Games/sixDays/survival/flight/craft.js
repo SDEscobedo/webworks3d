@@ -27,10 +27,10 @@ export const CRAFT = {
     frameTurn: 0.45,
     waterDrag: 0.55, // speed factor under water
     clearance: 1.0, // hull clearance over the terrain
-    bump: 2.5, // speed into the ground that starts to hurt
-    crashSpeed: 8, // speed into the ground (or water) that wrecks the craft
-    waterHurt: 9, // a full-stick dive at cruise speed (about 8) is still safe // vertical speed into the water that hurts
-    waterCrash: 17,
+    bump: 2, // speed into the ground that starts to hurt (a scrape)
+    crashSpeed: 5, // speed into the ground that wrecks the craft (cruise into a volcano slope)
+    waterHurt: 6, // a steep dive at cruise speed hurts a little // vertical speed into the water that hurts
+    waterCrash: 11, // diving into the sea at speed wrecks the craft
     energyRegen: 0.05,
     sonarCost: 0.22,
     sonarCooldown: 1.4,
@@ -55,7 +55,7 @@ export function createCraft(x = 0, y = 14, z = 0, yaw = 0) {
         energy: 1, battery: 1, light: false,
         sonarT: -1, sonarCd: 0, sonarX: 0, sonarZ: 0,
         framing: false, frameT: 0, focus: 0, steady: 1, aimPitch: -0.35, target: null,
-        shotCd: 0, scrapeCd: 0, safeT: 0, high: 0,
+        shotCd: 0, scrapeCd: 0, safeT: 0, high: 0, holdY: y,
     };
 }
 
@@ -79,7 +79,10 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
     c.yaw = wrapAngle(c.yaw + c.yawRate * dt);
     // pitch: the stick sets the nose angle; released, the nose levels
     const pin = clamp(inp.pitch ?? inp.climb ?? 0, -1, 1);
-    c.pitch += (pin * CRAFT.pitchMax * (c.framing ? 0.5 : 1) - c.pitch) * (1 - Math.exp(-CRAFT.pitchRate * dt));
+    const hands = Math.abs(pin) > 0.001;
+    // released, the nose levels fast and the altitude hold takes over
+    c.pitch += (pin * CRAFT.pitchMax * (c.framing ? 0.5 : 1) - c.pitch) * (1 - Math.exp(-(hands ? CRAFT.pitchRate : 7) * dt));
+    if (!hands && Math.abs(c.pitch) < 0.002) c.pitch = 0;
     // throttle and boost
     if (inp.boost && c.boostT <= 0 && c.energy >= CRAFT.boostCost) {
         c.energy -= CRAFT.boostCost;
@@ -95,6 +98,10 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
     const hover = 1 - clamp01(c.speed / CRAFT.cruise);
     const hs = c.speed * Math.cos(c.pitch);
     c.vy = c.speed * Math.sin(c.pitch) + hover * pin * CRAFT.hoverLift * (wet ? 0.6 : 1);
+    // altitude hold: with no pitch input the craft keeps the height it had
+    // once the nose came level (no sink, no drift); pushes move the hold
+    if (hands || Math.abs(c.pitch) > 0.05 || Math.abs(c.py) > 0.8 || Math.abs(c.holdY - c.y) > 6) c.holdY = c.y + c.vy * dt;
+    else c.vy = clamp((c.holdY - c.y) * 3, -4, 4);
     // pushes decay
     const pd = Math.exp(-1.6 * dt);
     c.px *= pd; c.py *= pd; c.pz *= pd;
@@ -135,6 +142,7 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
         const vx = fx * hs + c.px, vz = fz * hs + c.pz;
         const vn = -(vx * nx + vyAll * ny + vz * nz); // speed into the ground
         c.x += nx * pen; c.y += ny * pen; c.z += nz * pen;
+        c.holdY = Math.max(c.holdY, c.y);
         if (vn > 0) {
             // bounce off and lose speed
             c.px += nx * vn * 1.3; c.py += ny * vn * 1.1; c.pz += nz * vn * 1.3;
@@ -183,7 +191,8 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
 
 // a crash the hull survives: the craft is set back up, safe for a moment
 export function recoverCraft(c, world) {
-    c.y = Math.max(c.y, world.height(c.x, c.z) + 12, 12);
+    c.y = Math.max(c.y, world.height(c.x, c.z) + 14, 16);
+    c.holdY = c.y;
     c.pitch = 0; c.speed = CRAFT.cruise * 0.5; c.px = c.py = c.pz = 0; c.yawRate = 0; c.vy = 0;
     c.framing = false; c.target = null; c.focus = 0; c.boostT = 0;
     c.safeT = 2.5;

@@ -196,8 +196,15 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     c.y = sim.debris[0].y + 2; c.speed = 0;
     sim.step(IDLE_F(), core.FIXED_DT);
     ok('hull: a direct impact hurts', sim.hull < 0.75);
+    // an empty hull destroys the craft; a new one rewarps in with a full hull
     sim.hurt(5, 'test');
-    ok('hull: zero hull fails the level', sim.phase === 'outcome' && !sim.outcome.success && sim.outcome.stars === 0);
+    ok('hull: an empty hull destroys the craft (not the level, while crafts are left)', !!sim.dead && sim.crafts === mission.HAZ.crafts - 1 && sim.phase !== 'outcome');
+    let respawned = false;
+    for (let i = 0; i < 5 * 60; i++) { sim.step(IDLE_F(), core.FIXED_DT); if (sim.drainEvents().some((e) => e.type === 'respawn')) respawned = true; }
+    ok('hull: the new craft has a full hull and a moment of grace', respawned && !sim.dead && sim.hull === 1);
+    for (let k = 0; k < 2; k++) { sim.dead = null; sim.hurt(5, 'test'); }
+    for (let i = 0; i < 4 * 60 && sim.phase !== 'outcome'; i++) sim.step(IDLE_F(), core.FIXED_DT);
+    ok('hull: losing the last craft fails the level (after the wreck is shown)', sim.phase === 'outcome' && !sim.outcome.success && sim.outcome.stars === 0 && sim.crafts === 0);
 }
 // 1-B: heat rises in sun, falls in shade and water; overheating hurts
 {
@@ -257,9 +264,29 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     const skim = fly({ pitch: -0.25 }, 3.2, (q) => { q.craft.y = 6; });
     ok('water: a shallow skim does no damage', skim.sim.hull === 1 && skim.min < 0, `hull ${skim.sim.hull} min ${skim.min.toFixed(1)}`);
     const steep = fly({ pitch: -1, my: 1 }, 4, (q) => { q.craft.y = 25; q.craft.speed = 22; });
-    ok('water: a steep fast dive hurts or wrecks', steep.sim.hull < 1, steep.sim.hull.toFixed(2));
+    ok('water: a steep fast dive hurts or wrecks', steep.sim.hull < 1 || steep.sim.crashes > 0, steep.sim.hull.toFixed(2));
     const wreck = fly({ pitch: -1, my: 1, boost: true }, 4, (q) => { q.craft.y = 40; q.craft.speed = 30; });
-    ok('water: diving in at boost speed is a crash', wreck.sim.crashes >= 1 && wreck.sim.hull <= 1 - mission.HAZ.crashDamage + 1e-9, `${wreck.sim.crashes} ${wreck.sim.hull.toFixed(2)}`);
+    ok('water: diving in at boost speed is a crash', wreck.sim.crashes >= 1, String(wreck.sim.crashes));
+    const fast = fly({ pitch: -1, my: 1 }, 4, (q) => { q.craft.y = 30; q.craft.speed = 20; });
+    ok('water: diving into the sea at speed (full throttle) destroys the craft', fast.sim.crashes >= 1);
+    const cruiseDive = fly({ pitch: -0.5 }, 5, (q) => { q.craft.y = 12; });
+    ok('water: a moderate dive at cruise speed is not a crash', cruiseDive.sim.crashes === 0 && cruiseDive.min < 0, `${cruiseDive.sim.crashes} ${cruiseDive.min.toFixed(1)}`);
+    // stability: no input holds the altitude at every throttle (incl. hover)
+    for (const [name, my] of [['min (hover)', -1], ['cruise', 0], ['max', 1]]) {
+        const r = fly({ my }, 20, (q) => { q.craft.y = 30; });
+        ok(`stability: 20 s with no input at ${name} throttle holds altitude (< 0.5 m)`, Math.abs(r.dy) < 0.5, r.dy.toFixed(3));
+    }
+    {
+        // after a full climb is released: level nose and zero vertical speed within about 1 s
+        const sim = D1A.createDay1ASim(7), c = sim.craft;
+        sim.tutorial = null; sim.debrisCd = 1e9; sim.strikeCd = 1e9; c.y = 30;
+        for (let i = 0; i < 90; i++) { sim.step({ ...IDLE_F(), pitch: 1 }, core.FIXED_DT); sim.drainEvents(); }
+        for (let i = 0; i < 66; i++) { sim.step(IDLE_F(), core.FIXED_DT); sim.drainEvents(); }
+        ok('stability: released, the nose levels and the climb stops within ~1 s', Math.abs(c.pitch) < 0.01 && Math.abs(c.vy) < 0.3, `pitch ${c.pitch.toFixed(3)} vy ${c.vy.toFixed(2)}`);
+        const y1 = c.y;
+        for (let i = 0; i < 300; i++) { sim.step(IDLE_F(), core.FIXED_DT); sim.drainEvents(); }
+        ok('stability: then no sink or drift', Math.abs(c.y - y1) < 0.5, (c.y - y1).toFixed(3));
+    }
 }
 // terrain: a glancing touch scrapes (damage, bounce); flying head-on into a volcano is a crash
 {
@@ -272,21 +299,34 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
     for (let i = 0; i < 8 * 60 && !ev.some((e) => e.type === 'crash'); i++) { sim.step({ ...IDLE_F(), my: 1 }, core.FIXED_DT); ev.push(...sim.drainEvents()); }
     const crash = ev.find((e) => e.type === 'crash');
     ok('terrain: flying head-on into a volcano is a crash', !!crash);
-    ok('terrain: a crash costs a big share of the hull and sets the craft back up', sim.hull <= 1 - mission.HAZ.crashDamage + 1e-9 && sim.phase !== 'outcome' && c.y > w.height(c.x, c.z) + 5 && c.safeT > 0);
+    ok('terrain: a crash destroys the craft', !!sim.dead && ev.some((e) => e.type === 'destroyed') && sim.crafts === mission.HAZ.crafts - 1);
+    for (let i = 0; i < 4 * 60; i++) { sim.step(IDLE_F(), core.FIXED_DT); sim.drainEvents(); }
+    ok('terrain: a new craft rewarps in above the ground, full hull, with grace', !sim.dead && sim.hull === 1 && c.y > w.height(c.x, c.z) + 5 && c.safeT > 0 && sim.phase !== 'outcome');
+    // flying into the slope at cruise speed is a crash too
+    const cr = D1A.createDay1ASim(8), cc = cr.craft;
+    cr.tutorial = null; cr.debrisCd = 1e9; cr.strikeCd = 1e9;
+    cc.x = isl.x + isl.r * 1.3; cc.z = isl.z; cc.y = 10; cc.yaw = Math.atan2(isl.x - cc.x, -(isl.z - cc.z)); cc.speed = 11;
+    const cev = [];
+    for (let i = 0; i < 12 * 60 && !cr.dead; i++) { cr.step(IDLE_F(), core.FIXED_DT); cev.push(...cr.drainEvents()); }
+    ok('terrain: flying into a volcano slope at cruise speed is a crash', !!cr.dead);
     ok('terrain: the craft never ends inside the ground', c.y >= w.height(c.x, c.z));
     // glancing: a slow, shallow descent onto a slope
     const g = D1A.createDay1ASim(8), gc = g.craft;
     g.tutorial = null; g.debrisCd = 1e9; g.strikeCd = 1e9;
     gc.x = isl.x + isl.r * 0.5; gc.z = isl.z; gc.yaw = 0; // along the slope's contour
-    gc.y = w.height(gc.x, gc.z) + 3; gc.speed = 9;
+    gc.y = w.height(gc.x, gc.z) + 3; gc.speed = 7;
     const gev = [];
-    for (let i = 0; i < 4 * 60; i++) { g.step({ ...IDLE_F(), pitch: -0.6, my: -0.3 }, core.FIXED_DT); gev.push(...g.drainEvents()); }
+    for (let i = 0; i < 4 * 60; i++) { g.step({ ...IDLE_F(), pitch: -0.45, my: -0.4 }, core.FIXED_DT); gev.push(...g.drainEvents()); }
     ok('terrain: a glancing touch scrapes and hurts a little, no crash', gev.some((e) => e.type === 'scrape') && !gev.some((e) => e.type === 'crash') && g.hull < 1 && g.hull > 0.6, `hull ${g.hull.toFixed(2)}`);
     ok('terrain: after scraping the craft is above the ground', gc.y >= w.height(gc.x, gc.z));
     // three wrecks lose the craft
     const k = D1A.createDay1ASim(8);
-    for (let i = 0; i < 3; i++) { const q = k.craft; q.safeT = 0; q.x = isl.x + isl.r * 0.3; q.z = isl.z; q.y = w.height(q.x, q.z) + 1.6; q.pitch = -0.85; q.yaw = -Math.PI / 2; q.speed = 26; k.step({ ...IDLE_F(), pitch: -1, my: 1 }, core.FIXED_DT); k.drainEvents(); }
-    ok('terrain: repeated crashes fail the level', k.phase === 'outcome' && !k.outcome.success);
+    for (let i = 0; i < 3; i++) {
+        const q = k.craft; q.safeT = 0; q.x = isl.x + isl.r * 0.3; q.z = isl.z; q.y = w.height(q.x, q.z) + 1.6; q.pitch = -0.85; q.yaw = -Math.PI / 2; q.speed = 26;
+        k.step({ ...IDLE_F(), pitch: -1, my: 1 }, core.FIXED_DT); k.drainEvents();
+        for (let j = 0; j < 4 * 60 && k.phase !== 'outcome'; j++) { k.step(IDLE_F(), core.FIXED_DT); k.drainEvents(); }
+    }
+    ok('terrain: three crashes (all crafts) fail the level', k.phase === 'outcome' && !k.outcome.success && k.crafts === 0);
 }
 // guidance: guided start near a vent, sonar scan, hints for the journal
 {

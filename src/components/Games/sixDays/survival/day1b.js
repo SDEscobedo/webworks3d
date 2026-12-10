@@ -47,7 +47,7 @@ const CAPTIONS = {
     crisis: 'Adaptation crisis of near-surface life (hypothesis): photograph which colonies retreat and last, and which bleach out.',
     sun: 'Climb through the breaking clouds and photograph the Sun.',
     survived: 'The first photo of the Sun is in the Field Journal.',
-    lost: 'The craft was lost in the storm.',
+    lost: 'All three crafts were lost in the storm.',
     timeout: 'The clouds closed before you reached the Sun.',
 };
 

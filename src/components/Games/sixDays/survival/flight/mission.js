@@ -6,7 +6,8 @@
 //
 //   sim.step(input, dt)    input: see craft.js
 //   sim.phase              level-defined; 'outcome' at the end
-//   sim.hull               0..1 (0 = lost)
+//   sim.hull               0..1 (0 = the craft is destroyed)
+//   sim.crafts             crafts left (3 per level); sim.dead while a wreck burns
 //   sim.entries            [{ id, title, caption, tag, stars, q }] this run
 //   sim.events / drainEvents(), sim.outcome, sim.caption
 import { createRng, clamp01 } from '../core.js';
@@ -27,7 +28,10 @@ export const HAZ = {
     plumeDamage: 0.14, // per second
     scrapeDamage: 0.03, // a light touch; up to 0.03 + 0.15 for a hard glancing hit
     scrapeExtra: 0.15,
-    crashDamage: 0.4, // a wreck: big hull loss, then the craft is set back up
+    crafts: 3, // crafts per level: a crash or an empty hull destroys one
+    respawnTime: 3.2, // seconds from destruction to the rewarped craft
+    loseDelay: 2.6, // seconds of wreck before the level fails (no crafts left)
+    graceTime: 3, // the new craft is safe for this long
     highAimed: 0.45, // extra share of aimed debris in the high haze
     highNear: 0.5, // extra share of near lightning in the high haze
     disturbCooldown: 1.4,
@@ -50,6 +54,8 @@ export function createMissionBase(seed, world, opts) {
         plumes: [], // { x, y, z, r, h }
         disturbs: 0,
         crashes: 0,
+        crafts: HAZ.crafts,
+        dead: null, // { t, x, y, z, water, last } while the craft is destroyed
         scanT: 0, // after a ping: the direction of all unrecorded life is shown
         penalty: 0,
         lastShot: null,
@@ -71,9 +77,20 @@ export function createMissionBase(seed, world, opts) {
         },
         hurt(k, why) {
             if (sim.phase === 'outcome' || k <= 0) return;
+            if (sim.dead || sim.craft.safeT > 0 && why !== 'test') return;
             sim.hull = clamp01(sim.hull - k);
             sim.emit('hurt', { k, why });
-            if (sim.hull <= 0) sim.finish(false, why);
+            if (sim.hull <= 0) sim.destroy({ why });
+        },
+        // the craft is destroyed: a wreck, then a rewarped craft or the end
+        destroy({ why = 'crash', water = false } = {}) {
+            if (sim.dead || sim.phase === 'outcome') return;
+            const c = sim.craft;
+            sim.crafts--;
+            sim.crashes++;
+            sim.dead = { t: 0, x: c.x, y: c.y, z: c.z, water: water || c.y < 0.5 && world.height(c.x, c.z) < 0, why, last: sim.crafts <= 0 };
+            c.framing = false; c.target = null; c.focus = 0; c.light = false; c.boostT = 0;
+            sim.emit('destroyed', { x: c.x, y: c.y, z: c.z, water: sim.dead.water, why, left: sim.crafts });
         },
         entry(id) { return sim.entries.find((e) => e.id === id) || null; },
         // record a photo in this run's journal; keeps the best
@@ -233,18 +250,34 @@ export function createMissionBase(seed, world, opts) {
         if (sim.phase === 'outcome') return false;
         sim.t += dt; sim.phaseT += dt;
         const c = sim.craft;
+        if (sim.dead) {
+            // the wreck burns; then a new craft rewarps in, or the level ends
+            const d = sim.dead;
+            d.t += dt;
+            if (d.last) { if (d.t >= HAZ.loseDelay) sim.finish(false, d.why === 'crash' || d.why === 'water' ? 'destroyed' : d.why); return sim.phase !== 'outcome'; }
+            if (d.t >= HAZ.respawnTime) {
+                sim.dead = null;
+                recoverCraft(c, world);
+                c.safeT = HAZ.graceTime;
+                sim.hull = 1;
+                sim.debris = sim.debris.filter((q) => Math.hypot(q.x - c.x, q.z - c.z) > q.r + 10);
+                sim.emit('respawn', { x: c.x, y: c.y, z: c.z, left: sim.crafts });
+            }
+            stepHazards(dt);
+            if (opts.timeLimit && sim.t >= opts.timeLimit) sim.finish(false, 'time');
+            return sim.phase !== 'outcome';
+        }
         const wasHigh = c.high > 0;
         for (const [type, data] of stepCraft(c, inp, dt, world, { top: opts.ceiling ? opts.ceiling(sim) : 110, safe: opts.safeAlt })) {
             if (type === 'scrape') { sim.emit(type, data); sim.hurt(HAZ.scrapeDamage + HAZ.scrapeExtra * (data.sev || 0), data.water ? 'water' : 'terrain'); continue; }
             if (type === 'crash') {
-                sim.crashes++;
                 sim.emit('crash', data);
-                sim.hurt(HAZ.crashDamage, data.water ? 'water' : 'crash');
-                if (sim.phase !== 'outcome') recoverCraft(c, world);
-                continue;
+                sim.destroy({ why: data.water ? 'water' : 'crash', water: !!data.water });
+                break;
             }
             sim.emit(type, data);
         }
+        if (sim.dead) return true;
         if (!wasHigh && c.high > 0) sim.emit('high');
         if (c.sonarT === 0) sim.scanT = CRAFT.scanTime;
         sim.scanT = Math.max(0, sim.scanT - dt);

@@ -42,7 +42,7 @@ const CAPTIONS = {
     explore: 'Find and photograph the vent life in the dark. Observe, don\'t change history: do not touch it.',
     portal: 'Enough for the Field Journal: a time portal opened. Reach it through the impact storm.',
     survived: 'Through the portal, with the Field Journal safe.',
-    lost: 'The craft was lost in the bombardment.',
+    lost: 'All three crafts were lost in the bombardment.',
     timeout: 'The time window closed before you reached the portal.',
 };
 
@@ -120,7 +120,7 @@ export function createDay1ASim(seed = 1) {
 
     sim.step = (inp, dt) => {
         if (!sim.stepBase(inp, dt)) return;
-        if (sim.portal) {
+        if (sim.portal && !sim.dead) {
             sim.portal.t += dt;
             const c = sim.craft, p = sim.portal;
             if (Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) < DAY1A.portalRadius) { sim.emit('portal'); sim.finish(true); }
