@@ -174,7 +174,7 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
             disturb: disturbT > 0, hurt: hurtT > 0, newEntry: entryT > 0 ? sim.entries[sim.entries.length - 1] : null,
             markers: view.markers(W, H),
             altitude: Math.round(c.y), speed: Math.round(c.speed), throttle,
-            pitch: c.pitch, bank: c.bank, clearance: Math.round(c.y - Math.max(0, sim.world.height(c.x, c.z))),
+            pitch: c.pitch, bank: c.bank, clearance: Math.round(c.y - Math.max(0, sim.world.height(c.x, c.z))), overLand: sim.world.height(c.x, c.z) > 0,
             high: c.high, crashT: crashT > 0, mouse: mouse.on && !touch,
             tutorial: sim.tutorial ? sim.tutorial.id : null,
             radar: radar(), signal: signal(),

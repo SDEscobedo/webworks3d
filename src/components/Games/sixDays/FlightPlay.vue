@@ -94,7 +94,7 @@
             <p v-if="hud.gust" class="toast warn">Gust coming</p>
             <p v-if="hud.crashT" class="toast bad">Crash! The hull took heavy damage; the craft is back in the air</p>
             <p v-else-if="hud.high > 0" class="toast warn">High haze: debris and lightning find you up here. Descend.</p>
-            <p v-if="hud.clearance < 5 && hud.speed > 14 && !hud.wet && !hud.crashT" class="toast warn">Terrain: pull up</p>
+            <p v-if="hud.overLand && hud.clearance < 5 && hud.speed > 12 && !hud.crashT" class="toast warn">Terrain: pull up</p>
             <p v-if="hud.heat != null && hud.heat > 0.8" class="toast bad">Overheating: find cloud shadow or dip into the water</p>
         </div>
 
