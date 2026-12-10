@@ -76,6 +76,8 @@ export function createDay1Sim(seed = 1) {
         timeLimit: () => (lightT0 == null ? DAY1A.timeLimit : lightT0 + DAY1.clearTime + DAY1B.timeLimit),
         // daylight rises with the clearing
         ambient: (s, site) => Math.max(site.where === 'pool' ? 0.35 : 0, smooth(s.dawn)),
+        // Keep looking up while the player turns toward the Sun.
+        searchPitch: (s) => s.phase === 'sun' && s.craft.y > DAY1B.cloudBase ? sun.elev : undefined,
         subjects(s) {
             if (s.phase === 'sun') {
                 const c = s.craft;

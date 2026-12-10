@@ -301,7 +301,7 @@ export function createMissionBase(seed, world, opts) {
             }
         }
         for (const s of sim.sites) if (s.reveal) s.reveal = Math.max(0, s.reveal - dt);
-        for (const [type, target] of updateFraming(c, inp, dt, opts.subjects(sim))) {
+        for (const [type, target] of updateFraming(c, inp, dt, opts.subjects(sim), opts.searchPitch?.(sim))) {
             if (type === 'shoot') {
                 const shot = evaluateShot(c, target, target ? sim.lightFor(target) : 0);
                 sim.lastShot = { t: sim.t, id: target ? target.id : null, ...shot };

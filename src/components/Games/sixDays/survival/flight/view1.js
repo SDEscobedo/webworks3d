@@ -321,7 +321,7 @@ export function createDay1View(a, scene, camera, sim, renderer, quality) {
                 },
                 markers(add) {
                     if (sim.phase === 'sun' && sim.gap && sim.craft.y < DAY1B.cloudBase) add(sim.gap.x, DAY1B.cloudBase, sim.gap.z, 'portal', '#fde68a', 'Break in the clouds');
-                    if (sim.phase === 'sun' && sim.craft.y > DAY1B.cloudBase) add(sim.craft.x + sunDir.x * 800, sim.craft.y + sunDir.y * 800, sim.craft.z + sunDir.z * 800, 'portal', '#fff3c0', 'The Sun');
+                    if (sim.phase === 'sun' && sim.craft.y > DAY1B.cloudBase) add(sim.craft.x + sunDir.x * 800, sim.craft.y + sunDir.y * 800, sim.craft.z + sunDir.z * 800, 'sun', '#fff3c0', 'The Sun');
                     if (sim.portal) add(sim.portal.x, sim.portal.y, sim.portal.z, 'portal', '#7ff6ff', 'Time portal');
                 },
             };

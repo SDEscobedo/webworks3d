@@ -248,7 +248,7 @@ export function viewOf(c, s) {
 
 // Framing: choose the subject nearest the centre of the viewfinder within
 // reach and swing the gimbal to it. subjects: [{ id, x, y, z, near, far, ... }]
-export function updateFraming(c, inp, dt, subjects) {
+export function updateFraming(c, inp, dt, subjects, searchPitch = -0.35) {
     const ev = [];
     c.shotCd = Math.max(0, c.shotCd - dt);
     // steadiness: low turn rate and low speed changes, smoothed
@@ -265,7 +265,7 @@ export function updateFraming(c, inp, dt, subjects) {
             if (k < bestK) { bestK = k; best = s; bestV = v; }
         }
         if ((best && best.id) !== (c.target && c.target.id)) { c.target = best; c.focus = 0; }
-        const want = best ? clamp(bestV.pitch, CRAFT.gimbalMin, CRAFT.gimbalMax) : -0.35;
+        const want = clamp(best ? bestV.pitch : searchPitch, CRAFT.gimbalMin, CRAFT.gimbalMax);
         c.aimPitch += (want - c.aimPitch) * (1 - Math.exp(-CRAFT.gimbalRate * dt));
         // the focus ring closes while the frame is steady enough
         const rate = c.steady > 0.35 ? 1 : 0.35;

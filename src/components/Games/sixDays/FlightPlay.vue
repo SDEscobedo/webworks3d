@@ -9,9 +9,9 @@
         <div v-if="hud.flash" class="absolute inset-0 pointer-events-none bg-white/70"></div>
 
         <!-- markers: revealed life, the portal, the break in the clouds -->
-        <template v-if="!hud.framing && !outcome">
-            <div v-for="(m, i) in hud.markers" :key="i" class="marker" :class="[m.kind, m.edge ? 'edge' : '']" :style="{ left: m.x + 'px', top: m.y + 'px', '--c': m.color }">
-                <span class="dia"></span><span class="lbl">{{ m.kind === 'site' && !m.edge ? m.label + ' · ' : '' }}{{ m.dist }} m</span>
+        <template v-if="!outcome">
+            <div v-for="(m, i) in hud.markers" v-show="!hud.framing || (m.kind === 'sun' && m.edge)" :key="i" class="marker" :class="[m.kind, m.edge ? 'edge' : '']" :style="{ left: m.x + 'px', top: m.y + 'px', '--c': m.color }">
+                <span class="dia"></span><span class="lbl">{{ m.kind === 'sun' ? m.label : (m.kind === 'site' && !m.edge ? m.label + ' · ' : '') + m.dist + ' m' }}</span>
             </div>
         </template>
 
@@ -31,7 +31,7 @@
                     <p class="chips"><span v-for="f in vfFactors" :key="f.k" :class="f.ok ? 'ok' : 'no'">{{ f.ok ? '✓' : '✗' }} {{ f.k }}</span></p>
                 </template>
                 <p v-else class="text-slate-300">No subject in frame</p>
-                <p class="text-slate-400">{{ isTouch ? 'Release to shoot' : 'Release Space to shoot' }}</p>
+                <p class="text-slate-400">Release to shoot</p>
             </div>
         </div>
 
@@ -432,7 +432,7 @@ export default {
 .hurt { box-shadow: inset 0 0 110px 40px rgba(255, 40, 30, 0.55); }
 .marker { position: absolute; transform: translate(-50%, -50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; transition: left 0.08s linear, top 0.08s linear; }
 .marker .dia { width: 0.8rem; height: 0.8rem; transform: rotate(45deg); border: 2px solid var(--c); box-shadow: 0 0 8px var(--c); background: rgba(2, 6, 23, 0.35); }
-.marker.portal .dia { width: 1.1rem; height: 1.1rem; border-radius: 9999px; transform: none; }
+.marker.portal .dia, .marker.sun .dia { width: 1.1rem; height: 1.1rem; border-radius: 9999px; transform: none; }
 .marker.done .dia { opacity: 0.5; }
 .marker .lbl { margin-top: 0.15rem; font-size: 0.62rem; font-family: ui-monospace, monospace; color: #e2e8f0; text-shadow: 0 1px 2px #000; white-space: nowrap; }
 .marker.edge .lbl { font-size: 0.58rem; }
