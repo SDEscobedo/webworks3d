@@ -3,13 +3,6 @@
 // public/games/ (see scripts/render-game-cover.mjs) and add an entry here.
 export default [
     {
-        title: 'Ascent',
-        route: '/g/Ascent',
-        cover: '/games/ascent-cover.webp',
-        alt: 'Ascent gameplay: a copper and ivory rocket rises over a coastal launch pad in a bright column of exhaust',
-        tagline: 'Build the stack. Fly it to orbit.',
-    },
-    {
         title: 'Peer Review',
         route: '/g/PeerReview',
         cover: '/games/peer-review-cover.webp',
@@ -50,5 +43,19 @@ export default [
         cover: '/games/six-days-cover.webp',
         alt: 'Six Days, day 5: a pterosaur glides over a Mesozoic sea toward pale cliffs topped with conifers, a dark overhang and circling birds on the left, fish glinting below',
         tagline: 'Grow, then survive each day\'s crisis.',
+    },
+    {
+        title: 'Linux Castle',
+        route: '/g/LinuxCastle',
+        cover: '/games/linux-castle-cover.webp',
+        alt: 'Warm stone towers and rust-red banners frame the main gate of Linux Castle',
+        tagline: 'Cross the gate. Explore the Linux kernel.',
+    },
+    {
+        title: 'Ascent',
+        route: '/g/Ascent',
+        cover: '/games/ascent-cover.webp',
+        alt: 'Ascent gameplay: a copper and ivory rocket rises over a coastal launch pad in a bright column of exhaust',
+        tagline: 'Build the stack. Fly it to orbit.',
     },
 ];
