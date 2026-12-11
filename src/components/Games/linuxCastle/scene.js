@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { byId, halls } from './guide.mjs'
-import { doors, floorHeight, homes, profile, walls } from './level.mjs'
+import { bounds, doors, floorHeight, homes, profile, walls } from './level.mjs'
 
 const stone = '#cfac83'
 const pale = '#e2c49b'
@@ -77,11 +77,11 @@ export function createCastle(canvas, phone) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.35 : 1.6))
     renderer.outputEncoding = THREE.sRGBEncoding
-    renderer.setClearColor('#b7d5df')
+    const skyColor = '#b7d5df'
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color('#b7d5df')
-    scene.fog = new THREE.FogExp2('#b7cbd0', .012)
-    const camera = new THREE.PerspectiveCamera(phone ? 66 : 62, 1, .08, 220)
+    scene.background = new THREE.Color(skyColor)
+    scene.fog = new THREE.Fog(skyColor, 120, 440)
+    const camera = new THREE.PerspectiveCamera(phone ? 66 : 62, 1, .08, 420)
     camera.rotation.order = 'YXZ'
 
     scene.add(new THREE.HemisphereLight('#f4efd9', '#9e877d', .73))
@@ -407,7 +407,7 @@ export function createCastle(canvas, phone) {
     market(-4.4, 24, '#9b4a3b', 'glibc · Market scribes')
     market(5.75, 25.4, '#52786b', 'REQUESTS & RESULTS')
 
-    // Low-poly landscape and haze frame the town without filling the ward with extra meshes.
+    // Low-poly trees frame the town and the outer walls.
     for (let i = 0; i < (phone ? 87 : 155); i++) {
         const side = rng() > .5 ? 1 : -1
         const z = 46 - rng() * 218
@@ -417,16 +417,31 @@ export function createCastle(canvas, phone) {
         put('cone', x, h * .8, z, h * .77, h * .96, h * .77, i % 3 ? '#566b55' : '#71835d')
         put('cone', x, h * 1.05, z, h * .59, h * .8, h * .59, '#637b59')
     }
+    const siteX = (bounds.left + bounds.right) / 2
+    const siteZ = (bounds.top + bounds.bottom) / 2
+    const siteRadius = Math.hypot(bounds.right - siteX, bounds.bottom - siteZ)
+    // Leave room for each mesh's full footprint beyond the playable site's corners.
+    zone = 'hills'
+    groups.set(zone, new THREE.Group())
+    scene.add(groups.get(zone))
+    const hillRadius = siteRadius + 46
     for (let i = 0; i < 15; i++) {
         const a = i * Math.PI * 2 / 15
-        put('ball', Math.cos(a) * 104, 2 + rng() * 7, -45 + Math.sin(a) * 113, 30 + rng() * 28, 17 + rng() * 16, 38, '#8fa6a0')
+        put('ball', siteX + Math.cos(a) * hillRadius, 2 + rng() * 7, siteZ + Math.sin(a) * hillRadius,
+            30 + rng() * 28, 17 + rng() * 16, 38, '#8fa6a0')
     }
+    zone = 'clouds'
+    groups.set(zone, new THREE.Group())
+    scene.add(groups.get(zone))
     for (let i = 0; i < 15; i++) {
-        const x = rng() * 210 - 105
-        const z = -150 + rng() * 170
-        const y = 22 + rng() * 14
-        for (let j = 0; j < 3; j++) put('ball', x + j * 4, y + rng() * 1.6, z, 9, 1.5 + rng() * 2, 4, '#f6ead6')
+        const angle = (i + rng()) * Math.PI * 2 / 15
+        const distance = siteRadius + 24 + rng() * 35
+        const x = siteX + Math.cos(angle) * distance
+        const z = siteZ + Math.sin(angle) * distance
+        const y = 28 + rng() * 14
+        for (let j = -1; j <= 1; j++) put('ball', x + j * 4, y + rng() * 1.6, z, 9, 1.5 + rng() * 2, 4, '#f6ead6')
     }
+    zone = 'outside'
     for (let i = 0; i < 85; i++) {
         const x = (rng() - .5) * 54
         const z = 17 + rng() * 31
@@ -863,7 +878,35 @@ export function createCastle(canvas, phone) {
         renderer.render(scene, camera)
     }
 
+    function sceneryBounds(zone) {
+        const boxes = []
+        const instance = new THREE.Matrix4()
+        scene.updateMatrixWorld(true)
+        groups.get(zone).traverse(mesh => {
+            if (!mesh.isMesh) return
+            mesh.geometry.computeBoundingBox()
+            for (let index = 0; index < (mesh.isInstancedMesh ? mesh.count : 1); index++) {
+                const box = mesh.geometry.boundingBox.clone()
+                if (mesh.isInstancedMesh) {
+                    mesh.getMatrixAt(index, instance)
+                    box.applyMatrix4(instance)
+                }
+                box.applyMatrix4(mesh.matrixWorld)
+                boxes.push({ min: box.min.toArray(), max: box.max.toArray() })
+            }
+        })
+        return boxes
+    }
+
     return {
+        ...(import.meta.env.DEV ? {
+            visibility: () => ({
+                far: camera.far,
+                fog: { near: scene.fog.near, far: scene.fog.far },
+                hills: sceneryBounds('hills'),
+                clouds: sceneryBounds('clouds'),
+            }),
+        } : {}),
         update,
         resize(w, h) {
             camera.aspect = w / Math.max(1, h)

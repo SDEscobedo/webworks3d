@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { chromium, devices } from 'playwright'
 import { byId, halls, stops, tour } from '../src/components/Games/linuxCastle/guide.mjs'
-import { blocked, clearSegment, floorHeight, nav, roomAt, routeBetween } from '../src/components/Games/linuxCastle/level.mjs'
+import { blocked, bounds, clearSegment, floorHeight, nav, roomAt, routeBetween } from '../src/components/Games/linuxCastle/level.mjs'
 import { walkRoute } from '../src/components/Games/linuxCastle/navigation.mjs'
 
 const expected = [
@@ -27,12 +27,26 @@ for (const [id, point] of Object.entries(nav)) {
     assert.equal(blocked(point.x, point.z), false, id)
     for (const next of point.links) assert.ok(clearSegment(point, nav[next]), `Collision on ${id} → ${next}`)
 }
+const visibilitySamples = tour.map(id => ({ ...nav[id], label: id }))
 for (let index = 1; index < tour.length; index++) {
     let point = nav[tour[index - 1]]
     const route = walkRoute(point, tour[index])
     assert.ok(route.length, `Unreachable tour stop ${tour[index]}`)
     for (const waypoint of route) {
         assert.ok(clearSegment(point, waypoint), `Blocked tour leg toward ${tour[index]}`)
+        const dx = waypoint.x - point.x
+        const dz = waypoint.z - point.z
+        const length = Math.hypot(dx, dz)
+        if (length > 0) {
+            const intervals = Math.ceil(length / 3)
+            for (let step = 1; step <= intervals; step++) {
+                visibilitySamples.push({
+                    x: point.x + dx * step / intervals,
+                    z: point.z + dz * step / intervals,
+                    label: `${tour[index - 1]} → ${tour[index]}`,
+                })
+            }
+        }
         point = waypoint
     }
     assert.equal(point, nav[tour[index]])
@@ -95,10 +109,39 @@ async function capture(page, label) {
     await page.screenshot({ path: resolve(shots, `castle-${label}.png`), animations: 'disabled' })
 }
 
+async function verifyVisibility(page) {
+    const { hills, clouds, fog, far } = await page.evaluate(() => window.__linuxCastle.visibility())
+    const highestRoof = 20
+    for (const [name, scenery] of Object.entries({ hills, clouds })) {
+        assert.ok(scenery.length > 0, `Missing ${name} geometry`)
+        for (const [index, { min, max }] of scenery.entries()) {
+            assert.ok(max[0] < bounds.left || min[0] > bounds.right || max[2] < bounds.top || min[2] > bounds.bottom,
+                `${name} instance ${index} overlaps the castle footprint`)
+            if (name === 'clouds') assert.ok(min[1] > highestRoof, `Cloud ${index} is below roof clearance`)
+        }
+    }
+    assert.ok(fog.near >= 0 && fog.far > fog.near, 'Expected distance-based fog with valid near and far values')
+    for (const { x, z, label } of visibilitySamples) {
+        // Distance to the farthest site corner bounds fog depth and clipping for every view direction.
+        const eye = floorHeight(x, z) + 1.65
+        const depth = Math.hypot(
+            Math.max(x - bounds.left, bounds.right - x),
+            Math.max(eye + 3, highestRoof - eye),
+            Math.max(z - bounds.top, bounds.bottom - z),
+        )
+        const position = `${label} at (${x.toFixed(1)}, ${z.toFixed(1)})`
+        assert.ok(far > depth, `Camera far plane clips the site from ${position}`)
+        // Match the smoothstep used by the Three.js linear fog shader.
+        const t = Math.min(1, Math.max(0, (depth - fog.near) / (fog.far - fog.near)))
+        assert.ok(t * t * (3 - 2 * t) < 1 / 3, `Fog obscures too much of the site from ${position}`)
+    }
+}
+
 try {
     const desktop = await browser.newPage({ viewport: { width: 1200, height: 750 } })
     watch(desktop)
     await ready(desktop, true)
+    await verifyVisibility(desktop)
     await capture(desktop, 'exterior')
 
     if (makeCover) {
@@ -158,6 +201,7 @@ try {
     const phone = await browser.newPage({ ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, deviceScaleFactor: 1 })
     watch(phone)
     await ready(phone)
+    await verifyVisibility(phone)
     await phone.getByRole('button', { name: 'Explore the castle' }).tap()
     const touch = await phone.context().newCDPSession(phone)
     const stick = await phone.getByLabel('Movement joystick').boundingBox()
@@ -182,6 +226,7 @@ try {
     await capture(phone, 'phone-map')
 
     assert.deepEqual(warnings, [], 'Browser errors')
+    console.log(`Verified scenery clearance, fog and camera range at ${visibilitySamples.length} tour samples on desktop and mobile.`)
     console.log('Chromium desktop and Pixel 7 emulation passed. Screenshots saved to', shots)
 } finally {
     await browser.close()

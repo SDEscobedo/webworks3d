@@ -371,6 +371,7 @@ onMounted(() => {
     if (import.meta.env.DEV) {
         window.__linuxCastle = {
             state: () => ({ ...player, place: place.value, tour: tourStop.value?.id, touring: touring.value, visited: [...visited], panel: panel.value, locked: locked.value }),
+            visibility: world.visibility,
             finishTourLeg() {
                 for (let i = 0; i < 2200 && touring.value && !panel.value; i++) {
                     simulate(.025)
