@@ -9,15 +9,21 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { missions, partsById, propellantDensity } from '../src/components/Games/ascent/parts.mjs';
-import { atmosphere, compile, createFlight, DT, G0, jettison, MU, orbitFromState, RADIUS,
-    rocketEquation, ROTATION, stageFlight, stepFlight } from '../src/components/Games/ascent/physics.mjs';
+import { abortLaunch, atmosphere, compile, COUNTDOWN, createFlight, DT, G0, jettison, MU, orbitFromState, RADIUS,
+    rocketEquation, ROTATION, stageFlight, startLaunch, stepFlight } from '../src/components/Games/ascent/physics.mjs';
 
 function near(actual, expected, tolerance, label) {
     assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual}, expected ${expected} ± ${tolerance}`);
 }
 
+function stepFor(flight, seconds) {
+    for (let i = 0; i < Math.round(seconds / DT); i++) stepFlight(flight);
+}
+
 function fly(mission, stack = mission.stack, program) {
     const flight = createFlight(compile(stack, mission.mass), mission, program);
+    assert.equal(startLaunch(flight), true);
+    stepFor(flight, COUNTDOWN);
     for (let i = 0; i < 1200 / DT && flight.status === 'flying'; i++) stepFlight(flight);
     return flight;
 }
@@ -77,17 +83,70 @@ assert.equal(bad.status, 'failed');
 assert.match(bad.phase, /max-Q/);
 assert.equal(bad.fairing, false);
 assert.ok(bad.maxQ > partsById.light.qLimit);
-const padFailure = fly(ref, ['h25', 'k18', 'payload', 'shield']);
-assert.match(padFailure.phase, /liftoff thrust/);
-assert.equal(padFailure.status, 'failed');
-assert.ok(padFailure.vehicle.warnings.some(warning => warning.includes('propellant mismatch')));
+const padFailure = createFlight(compile(['k90', 'k95', 'payload', 'shield'], ref.mass), ref);
+assert.ok(padFailure.vehicle.twr < 1);
+assert.equal(startLaunch(padFailure), true);
+stepFor(padFailure, COUNTDOWN - DT);
+assert.equal(padFailure.status, 'countdown');
+assert.ok(padFailure.telemetry.twr > 0 && padFailure.telemetry.twr < 1);
+stepFlight(padFailure);
+assert.equal(padFailure.status, 'waiting');
+assert.match(padFailure.phase, /Abort: TWR < 1.*T-0/);
+assert.equal(padFailure.time, 0);
+assert.equal(padFailure.thrust, 0);
+assert.equal(padFailure.ignition[0][0].on, false);
 near(padFailure.telemetry.velocity, RADIUS * ROTATION, 0.001, 'Rotating pad inertial speed');
+const mismatched = fly(ref, ['h25', 'k18', 'payload', 'shield']);
+assert.match(mismatched.phase, /Abort: TWR < 1/);
+assert.ok(mismatched.vehicle.warnings.some(warning => warning.includes('propellant mismatch')));
 const tumble = fly(ref, ref.stack.filter(id => id !== 'fins'));
 assert.match(tumble.phase, /tumble/);
-console.log(`Bad designs: light fairing torn at ${k(bad.maxQ)} kPa, mismatched engine TWR ${padFailure.vehicle.twr}, finless reference tumbled`);
+console.log(`Bad designs: light fairing torn at ${k(bad.maxQ)} kPa, low TWR and mismatched engines aborted, finless reference tumbled`);
+
+const pad = createFlight(compile(ref.stack, ref.mass), ref);
+const padPosition = [pad.x, pad.y, pad.vx, pad.vy];
+const padMass = pad.telemetry.mass;
+stepFor(pad, COUNTDOWN * 2);
+assert.equal(pad.status, 'waiting');
+assert.equal(pad.telemetry.mass, padMass);
+assert.equal(pad.thrust, 0);
+assert.deepEqual([pad.x, pad.y, pad.vx, pad.vy], padPosition);
+pad.throttle = 0.9;
+assert.equal(startLaunch(pad), true);
+assert.equal(startLaunch(pad), false);
+stepFor(pad, COUNTDOWN - 0.6);
+const rampThrust = pad.thrust;
+assert.ok(rampThrust > 0 && pad.telemetry.mass < padMass);
+stepFor(pad, 0.55);
+assert.ok(pad.thrust > rampThrust && pad.telemetry.twr > 1);
+assert.equal(pad.throttle, 0.9, 'Guidance leaves the pad throttle alone');
+assert.equal(pad.time, 0);
+assert.deepEqual([pad.x, pad.y, pad.vx, pad.vy], padPosition);
+assert.equal(abortLaunch(pad), true);
+stepFor(pad, COUNTDOWN * 2);
+assert.equal(pad.status, 'waiting');
+assert.equal(pad.thrust, 0);
+assert.deepEqual([pad.x, pad.y, pad.vx, pad.vy], padPosition);
+assert.equal(startLaunch(pad), true);
+stepFor(pad, COUNTDOWN);
+assert.equal(pad.status, 'flying');
+assert.equal(pad.time, 0);
+assert.equal(abortLaunch(pad), false);
+stepFlight(pad);
+assert.equal(pad.throttle, 1, 'Guidance takes over after release');
+console.log('Pad checks: idle, ignition ramp with clamps engaged, abort and retry, low-TWR abort at T-0, guidance after release.');
 
 const solid = createFlight(compile(['s4', 'fins', 'ring', 'x7', 'x1', 'payload', 'shield'], 25), hop, { enabled: false });
 solid.throttle = 0.6;
+assert.equal(startLaunch(solid), true);
+stepFor(solid, COUNTDOWN - DT);
+assert.equal(solid.ignition[0][0].on, false);
+assert.equal(solid.thrust, 0);
+assert.equal(solid.fuel[0].solid, partsById.s4.fuel);
+stepFlight(solid);
+assert.equal(solid.status, 'flying');
+assert.equal(solid.ignition[0][0].on, true);
+assert.equal(solid.fuel[0].solid, partsById.s4.fuel);
 stepFlight(solid);
 const fuelAfterIgnition = solid.fuel[0].solid;
 solid.throttle = 0;
@@ -96,6 +155,8 @@ assert.ok(solid.fuel[0].solid < fuelAfterIgnition);
 near(solid.fuel[0].solid, partsById.s4.fuel - 2 * DT * partsById.s4.thrust / (partsById.s4.vacIsp * G0), 1e-6, 'Solid burns at full mass flow');
 assert.equal(stageFlight(solid), false);
 const liquid = createFlight(compile(['k90', 'fins', 'k8', 'ring', 'x7', 'x1', 'payload', 'shield'], 25), hop, { enabled: false });
+assert.equal(startLaunch(liquid), true);
+stepFor(liquid, COUNTDOWN);
 stepFlight(liquid);
 assert.equal(stageFlight(liquid), true);
 assert.equal(jettison(liquid), true);
@@ -132,6 +193,8 @@ async function verifyBrowser() {
     let output = '';
     for (const pipe of [vite.stdout, vite.stderr]) pipe.on('data', data => { output += data; });
     const current = async page => page.evaluate(() => window.__ascent.state());
+    const toPad = page => page.getByRole('button', { name: 'To pad' }).click();
+    const launchButton = page => page.getByRole('button', { name: 'LAUNCH', exact: true });
     const advance = async (page, seconds) => {
         await page.evaluate(n => window.__ascent.advance(n), seconds);
         await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -170,8 +233,38 @@ async function verifyBrowser() {
         await desktop.getByRole('button', { name: 'Engines', exact: true }).click();
         await capture(desktop, 'builder');
 
-        await desktop.getByRole('button', { name: /^Launch/ }).click();
-        await advance(desktop, 3.0);
+        await toPad(desktop);
+        const idle = await current(desktop);
+        assert.equal(idle.status, 'waiting');
+        assert.equal(idle.released, false);
+        assert.equal(idle.t.thrust, 0);
+        await advance(desktop, COUNTDOWN * 2);
+        assert.deepEqual(await current(desktop), idle);
+        await capture(desktop, 'pad-waiting');
+        await desktop.getByRole('button', { name: /Assembly/ }).click();
+        await toPad(desktop);
+        const throttle = desktop.getByRole('slider', { name: /Throttle/ });
+        await throttle.press('ArrowLeft');
+        assert.equal((await current(desktop)).throttle, 0.99);
+        await desktop.getByRole('checkbox', { name: 'Enable guidance' }).uncheck();
+        await desktop.getByRole('checkbox', { name: 'Enable guidance' }).check();
+        await throttle.press('End');
+        await launchButton(desktop).click();
+        await desktop.getByText('T−04', { exact: true }).waitFor();
+        await advance(desktop, 0);
+        const countdown = await current(desktop);
+        await advance(desktop, countdown.countdown - 0.25);
+        assert.ok((await current(desktop)).t.thrust > 0);
+        await desktop.getByText('T−01', { exact: true }).waitFor();
+        await capture(desktop, 'countdown');
+        await desktop.keyboard.press('Escape');
+        let state = await current(desktop);
+        assert.equal(state.status, 'waiting');
+        assert.equal(state.t.altitude, idle.t.altitude);
+        assert.equal(state.t.thrust, 0);
+        await desktop.getByText('Launch aborted · engines off', { exact: true }).waitFor();
+        await launchButton(desktop).click();
+        await advance(desktop, COUNTDOWN + 3);
         assert.ok((await current(desktop)).t.altitude > 3);
         await capture(desktop, 'launch');
         await advance(desktop, 175.6);
@@ -183,8 +276,10 @@ async function verifyBrowser() {
         await capture(desktop, 'orbit');
         await desktop.getByRole('button', { name: /Assembly/ }).click();
         await desktop.getByRole('checkbox', { name: 'Enable guidance' }).uncheck();
-        await desktop.getByRole('button', { name: /^Launch/ }).click();
-        await advance(desktop, 2);
+        await toPad(desktop);
+        await desktop.keyboard.press('Enter');
+        assert.equal((await current(desktop)).status, 'countdown');
+        await advance(desktop, COUNTDOWN + 2);
         await desktop.keyboard.press('ArrowRight');
         assert.ok((await current(desktop)).command > 0, 'Keyboard pitch changes command');
         await desktop.keyboard.press('x');
@@ -194,14 +289,38 @@ async function verifyBrowser() {
         await desktop.keyboard.press('f');
         assert.equal((await current(desktop)).fairing, false);
 
+        await desktop.getByRole('button', { name: /Assembly/ }).click();
+        await desktop.getByRole('button', { name: 'New stack' }).click();
+        await desktop.getByRole('button', { name: 'Add K-90 Rift' }).click();
+        await desktop.getByRole('button', { name: 'Tanks', exact: true }).click();
+        await desktop.getByRole('combobox', { name: 'Snap position' }).selectOption('above');
+        await desktop.getByRole('button', { name: 'Add Kerosene tank · 95 t' }).click();
+        await toPad(desktop);
+        await launchButton(desktop).click();
+        await advance(desktop, COUNTDOWN - 0.4);
+        assert.equal((await current(desktop)).status, 'countdown');
+        await advance(desktop, 0.4);
+        state = await current(desktop);
+        assert.equal(state.status, 'waiting');
+        assert.equal(state.released, false);
+        assert.equal(state.t.altitude, idle.t.altitude);
+        assert.equal(state.t.thrust, 0);
+        await desktop.getByText(/Abort: TWR < 1.*T-0/).waitFor();
+
         const phone = await browser.newPage({ ...devices['iPhone 13'], deviceScaleFactor: 1, defaultBrowserType: 'chromium' });
         phone.on('pageerror', error => errors.push(error.message));
         await phone.goto(`${origin}/g/Ascent`);
         await phone.locator('canvas').waitFor();
         assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth === innerWidth), 'Phone builder overflows horizontally');
         await capture(phone, 'phone', true);
-        await phone.getByRole('button', { name: /^Launch/ }).tap();
-        await advance(phone, 5);
+        await phone.getByRole('button', { name: 'To pad' }).tap();
+        await capture(phone, 'phone-pad-waiting', true);
+        await launchButton(phone).tap();
+        assert.equal((await current(phone)).status, 'countdown');
+        await phone.getByRole('button', { name: 'ABORT', exact: true }).tap();
+        assert.equal((await current(phone)).status, 'waiting');
+        await launchButton(phone).tap();
+        await advance(phone, COUNTDOWN + 5);
         await phone.getByRole('button', { name: 'Pitch toward horizon' }).tap();
         assert.ok((await current(phone)).command > 0, 'Touch pitch changes command');
         await phone.getByRole('button', { name: 'Orbit view' }).tap();
@@ -215,8 +334,9 @@ async function verifyBrowser() {
             const cover = await browser.newPage({ viewport: { width: 1200, height: 750 }, deviceScaleFactor: 1 });
             await cover.goto(`${origin}/g/Ascent`);
             await cover.locator('canvas').waitFor();
-            await cover.getByRole('button', { name: /^Launch/ }).click();
-            await advance(cover, 2.5);
+            await toPad(cover);
+            await launchButton(cover).click();
+            await advance(cover, COUNTDOWN + 2.5);
             await cover.evaluate(() => window.__ascent.cover());
             await cover.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
             const cdp = await cover.context().newCDPSession(cover);

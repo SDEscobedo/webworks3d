@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { catalog, defaultProgram, isEngine, missions, propellantDensity, propellants } from './ascent/parts.mjs';
-import { clamp, compile, createFlight, DT, jettison, RAD, stageFlight, stepFlight, telemetry } from './ascent/physics.mjs';
+import { abortLaunch, clamp, compile, COUNTDOWN, createFlight, DT, jettison, RAD, stageFlight, startLaunch, stepFlight, telemetry } from './ascent/physics.mjs';
 import { createScene } from './ascent/scene.mjs';
 
 const mission = ref(missions[1]);
@@ -30,14 +30,20 @@ let animation;
 let last;
 let lastHud = 0;
 let budget = 0;
+let audio;
 const held = new Set();
 const keyCommands = { ArrowLeft: 'up', ArrowRight: 'down', ArrowUp: 'more', ArrowDown: 'less' };
 
 const fmt = (n, digits = 0) => Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '∞';
 const km = n => fmt(n / 1000, Math.abs(n) > 1000000 ? 0 : 1);
 const timecode = n => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
-const statusText = computed(() => frame.value?.status === 'flying' ? (paused.value ? 'Paused' : 'In flight')
-    : frame.value?.status === 'success' ? 'Mission complete' : 'Flight ended');
+const waiting = computed(() => frame.value?.status === 'waiting');
+const counting = computed(() => frame.value?.status === 'countdown');
+const onPad = computed(() => waiting.value || counting.value);
+const statusText = computed(() => ({
+    waiting: 'On the pad', countdown: 'Countdown', flying: paused.value ? 'Paused' : 'In flight',
+    success: 'Mission complete', failed: 'Flight ended',
+})[frame.value?.status]);
 const remainingStages = computed(() => Math.max(0, design.value.stages.length - (frame.value?.stage ?? 0)));
 const selectedId = computed(() => ids.value[selected.value]);
 const fuelPercent = computed(() => {
@@ -102,25 +108,67 @@ function publish() {
     if (!f) return;
     frame.value = { t: f.telemetry, time: f.time, stage: f.stage, pitch: f.pitch / RAD, command: f.command / RAD,
         throttle: f.throttle, fairing: f.fairing, phase: f.phase, status: f.status, maxQ: f.maxQ, peakG: f.peakG,
-        stars: f.stars, margin: f.margin, events: [...f.events],
+        countdown: f.countdown, released: f.released, stars: f.stars, margin: f.margin, events: [...f.events],
         solidLit: f.ignition[f.stage].some(engine => engine.on) && f.fuel[f.stage].solid > 0,
         ignitions: f.ignition[f.stage][0]?.starts || 0 };
 }
 
-function launch() {
+function rollOut() {
     held.clear();
     budget = 0;
     paused.value = false;
     warp.value = 1;
     view.value = 'chase';
     mode.value = 'flight';
-    manual.value = !program.value.enabled;
-    flight.value = createFlight(design.value, mission.value, {
+    flight.value = createFlight(design.value, mission.value);
+    publish();
+}
+
+function launch() {
+    const f = flight.value;
+    if (!f || !startLaunch(f)) return;
+    f.program = {
         enabled: program.value.enabled,
         speed: clamp(Number(program.value.speed) || defaultProgram.speed, 30, 260),
         angle: clamp(Number(program.value.angle) || defaultProgram.angle, 1, 25),
-    });
+    };
+    manual.value = !f.program.enabled;
+    held.clear();
+    budget = 0;
+    paused.value = false;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (Audio) {
+        audio ??= new Audio();
+        audio.resume().then(() => {
+            if (flight.value === f && f.status === 'countdown' && Math.ceil(f.countdown) === COUNTDOWN) countdownTone(COUNTDOWN);
+        }).catch(() => {});
+    }
     publish();
+}
+
+function abort() {
+    if (!flight.value || !abortLaunch(flight.value)) return;
+    budget = 0;
+    publish();
+}
+
+function countdownTone(second) {
+    if (audio?.state !== 'running') return;
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    const now = audio.currentTime;
+    tone.frequency.value = second === 0 ? 1040 : 660;
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    tone.connect(gain).connect(audio.destination);
+    tone.start(now);
+    tone.stop(now + 0.18);
+}
+
+function advanceStep(f) {
+    const second = Math.ceil(f.countdown);
+    stepFlight(f);
+    if (second !== Math.ceil(f.countdown)) countdownTone(Math.ceil(f.countdown));
 }
 
 function edit() {
@@ -148,7 +196,8 @@ function adjust(command, elapsed) {
 }
 
 function hold(command, event) {
-    if (!takeControl()) return;
+    const padThrottle = flight.value?.status === 'waiting' && (command === 'more' || command === 'less');
+    if (!padThrottle && !takeControl()) return;
     held.add(command);
     event?.currentTarget.setPointerCapture?.(event.pointerId);
     adjust(command, 0.12);
@@ -167,7 +216,7 @@ function keyboardPitch(command, event) {
 }
 
 function throttleTo(value) {
-    if (!takeControl() || solidLit.value) return;
+    if (solidLit.value || (flight.value?.status !== 'waiting' && !takeControl())) return;
     flight.value.throttle = clamp(Number(value), 0, 1);
     publish();
 }
@@ -180,7 +229,7 @@ function separation(action) {
 }
 
 function toggleView() {
-    if (mode.value === 'flight') view.value = view.value === 'orbit' ? 'chase' : 'orbit';
+    if (flight.value?.released) view.value = view.value === 'orbit' ? 'chase' : 'orbit';
 }
 function togglePause() {
     if (flight.value?.status === 'flying') {
@@ -190,17 +239,26 @@ function togglePause() {
 }
 
 function keydown(event) {
-    if (mode.value !== 'flight' || event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+    if (mode.value !== 'flight') return;
+    if (event.code === 'Escape' && flight.value?.status === 'countdown') {
+        event.preventDefault();
+        abort();
+        return;
+    }
+    if (event.target.closest?.('input, select, textarea, [contenteditable]')) return;
     if (keyCommands[event.code]) {
         event.preventDefault();
         if (!held.has(keyCommands[event.code])) hold(keyCommands[event.code]);
         return;
     }
-    if (event.code === 'Space' && event.target.closest?.('button, a')) return;
-    if (!['Space', 'KeyF', 'KeyX', 'KeyM', 'KeyP'].includes(event.code)) return;
+    if (['Space', 'Enter'].includes(event.code) && event.target.closest?.('button, a')) return;
+    if (!['Space', 'Enter', 'KeyF', 'KeyX', 'KeyM', 'KeyP'].includes(event.code)) return;
     event.preventDefault();
     if (event.repeat) return;
-    if (event.code === 'Space') separation('stage');
+    if (event.code === 'Space' || event.code === 'Enter') {
+        if (flight.value?.status === 'waiting') launch();
+        else if (event.code === 'Space') separation('stage');
+    }
     if (event.code === 'KeyF') separation('fairing');
     if (event.code === 'KeyX') throttleTo(0);
     if (event.code === 'KeyM') toggleView();
@@ -213,14 +271,19 @@ function tick(timestamp) {
     const elapsed = last === undefined ? 0 : Math.min(0.08, (timestamp - last) / 1000);
     last = timestamp;
     const f = flight.value;
-    if (f?.status === 'flying' && !paused.value) {
+    if (f?.status === 'waiting' && held.size) {
         for (const command of held) adjust(command, elapsed);
-        budget += elapsed * warp.value;
-        while (budget >= DT && f.status === 'flying') {
-            stepFlight(f);
+        publish();
+    }
+    if (f && ['countdown', 'flying'].includes(f.status) && !paused.value) {
+        const status = f.status;
+        for (const command of held) adjust(command, elapsed);
+        budget += elapsed * (status === 'countdown' ? 1 : warp.value);
+        while (budget >= DT && ['countdown', 'flying'].includes(f.status)) {
+            advanceStep(f);
             budget -= DT;
         }
-        if (timestamp - lastHud >= 65 || f.status !== 'flying') {
+        if (timestamp - lastHud >= 65 || f.status !== status) {
             lastHud = timestamp;
             if (f.status === 'success' && !f.mission.altitude) view.value = 'orbit';
             publish();
@@ -248,7 +311,7 @@ onMounted(() => {
                 const f = flight.value;
                 if (!f) return;
                 paused.value = true;
-                for (let i = 0; i < Math.round(seconds / DT) && f.status === 'flying'; i++) stepFlight(f);
+                for (let i = 0; i < Math.round(seconds / DT); i++) advanceStep(f);
                 if (f.status === 'success' && !f.mission.altitude) view.value = 'orbit';
                 publish();
             },
@@ -263,6 +326,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('keyup', keyup);
     window.removeEventListener('blur', blur);
     scene?.dispose();
+    audio?.close().catch(() => {});
     if (import.meta.env.DEV) delete window.__ascent;
 });
 </script>
@@ -283,8 +347,8 @@ onBeforeUnmount(() => {
                 </label>
                 <span v-else>{{ mission.name }}</span>
             </div>
-            <button v-if="mode === 'builder'" class="primary main-action" @click="launch">Launch <span aria-hidden="true">↗</span></button>
-            <button v-else class="secondary main-action" @click="edit">← Assembly</button>
+            <button v-if="mode === 'builder'" class="primary main-action" @click="rollOut">To pad <span aria-hidden="true">↗</span></button>
+            <button v-else class="secondary main-action" :disabled="counting" @click="edit">← Assembly</button>
         </header>
 
         <div class="workspace" :class="mode">
@@ -343,8 +407,8 @@ onBeforeUnmount(() => {
                 <div ref="rangeHost" class="scene-host" :class="{ 'scene-cover': cover }"></div>
                 <div v-if="graphicsError" class="graphics-error">3D view requires WebGL.</div>
                 <div class="view-header">
-                    <div class="view-label"><span></span>{{ mode === 'builder' ? 'Assembly bay' : view === 'orbit' ? 'Orbit map' : 'Flight camera' }}</div>
-                    <div v-if="mode === 'flight'" class="view-actions">
+                    <div class="view-label"><span></span>{{ mode === 'builder' ? 'Assembly bay' : onPad ? 'Launch pad' : view === 'orbit' ? 'Orbit map' : 'Flight camera' }}</div>
+                    <div v-if="frame?.released" class="view-actions">
                         <button class="secondary" :aria-pressed="view === 'orbit'" @click="toggleView">{{ view === 'orbit' ? 'Chase view' : 'Orbit view' }}</button>
                         <button class="secondary" :disabled="frame?.status !== 'flying'" @click="togglePause">{{ paused ? 'Resume' : 'Pause' }}</button>
                     </div>
@@ -354,14 +418,26 @@ onBeforeUnmount(() => {
                     <div class="view-tip">Drag to rotate · Scroll to zoom</div>
                 </div>
                 <template v-else-if="frame">
-                    <div v-if="frame.status !== 'flying'" class="flight-result" :class="frame.status" role="status">
+                    <div v-if="frame.status === 'success' || frame.status === 'failed'" class="flight-result" :class="frame.status" role="status">
                         <p class="eyebrow">{{ statusText }}</p>
                         <strong>{{ frame.phase }}</strong>
                         <div v-if="frame.stars" class="score" :aria-label="`${frame.stars} of 3 stars`">
                             <span>{{ '★'.repeat(frame.stars) }}{{ '☆'.repeat(3 - frame.stars) }}</span> {{ fmt(frame.margin) }} m/s reserve
                         </div>
                     </div>
-                    <div class="view-floor" :class="{ 'orbit-floor': view === 'orbit' }">
+                    <div v-if="onPad" class="view-floor pad-floor">
+                        <div>
+                            <span class="eyebrow">{{ counting ? 'LAUNCH COUNTDOWN' : 'HOLD-DOWN CLAMPS ENGAGED' }}</span>
+                            <strong v-if="counting" class="countdown-clock">T−{{ String(Math.ceil(frame.countdown)).padStart(2, '0') }}</strong>
+                            <strong role="status">{{ frame.phase }}</strong>
+                        </div>
+                        <div class="pad-action">
+                            <button v-if="waiting" class="primary" @click="launch">LAUNCH</button>
+                            <button v-else class="secondary abort-action" @click="abort">ABORT</button>
+                            <small class="keyboard">{{ waiting ? 'Space / Enter' : 'Esc' }}</small>
+                        </div>
+                    </div>
+                    <div v-else class="view-floor" :class="{ 'orbit-floor': view === 'orbit' }">
                         <div><span class="eyebrow">T + {{ timecode(frame.time) }}</span>
                             <strong>{{ frame.status === 'flying' ? frame.phase : mission.name }}</strong>
                         </div>
@@ -403,16 +479,6 @@ onBeforeUnmount(() => {
                         </table>
                         <p class="units">Δv in m/s. Burn times at full thrust.</p>
                     </div>
-                    <section class="program">
-                        <div class="program-title">
-                            <h3>Gravity turn</h3>
-                            <label class="toggle"><input v-model="program.enabled" type="checkbox" aria-label="Enable guidance"> Guidance</label>
-                        </div>
-                        <div class="program-fields">
-                            <label>Pitch-over speed <span><input v-model.number="program.speed" type="number" min="30" max="260" step="5" :disabled="!program.enabled"> m/s</span></label>
-                            <label>Pitch-over angle <span><input v-model.number="program.angle" type="number" min="1" max="25" :disabled="!program.enabled"> °</span></label>
-                        </div>
-                    </section>
                 </template>
                 <template v-else-if="frame">
                     <div class="panel-head">
@@ -441,15 +507,25 @@ onBeforeUnmount(() => {
                         </p>
                     </div>
                 </template>
+                <section v-if="mode === 'builder' || waiting" class="program">
+                    <div class="program-title">
+                        <h3>{{ mode === 'builder' ? 'Gravity turn' : 'Autopilot' }}</h3>
+                        <label class="toggle"><input v-model="program.enabled" type="checkbox" aria-label="Enable guidance"> Guidance</label>
+                    </div>
+                    <div class="program-fields">
+                        <label>Pitch-over speed <span><input v-model.number="program.speed" type="number" min="30" max="260" step="5" :disabled="!program.enabled"> m/s</span></label>
+                        <label>Pitch-over angle <span><input v-model.number="program.angle" type="number" min="1" max="25" step="1" :disabled="!program.enabled"> °</span></label>
+                    </div>
+                </section>
             </aside>
 
             <section v-if="mode === 'flight' && frame" class="controls" aria-label="Flight controls">
                 <div class="control-title">
-                    <div><p class="eyebrow">{{ manual ? 'Manual input' : 'Guidance active' }}</p><h2>Flight controls</h2></div>
-                    <button v-if="!manual" class="secondary" :disabled="frame.status !== 'flying'" @click="takeControl">Take control</button>
+                    <div><p class="eyebrow">{{ onPad ? (program.enabled ? 'Guidance queued' : 'Manual input') : manual ? 'Manual input' : 'Guidance active' }}</p><h2>{{ onPad ? 'Launch controls' : 'Flight controls' }}</h2></div>
+                    <button v-if="!onPad && !manual" class="secondary" :disabled="frame.status !== 'flying'" @click="takeControl">Take control</button>
                 </div>
-                <div class="pilot">
-                    <div class="pitch-controls">
+                <div class="pilot" :class="{ 'pad-pilot': onPad }">
+                    <div v-if="!onPad" class="pitch-controls">
                         <label>Pitch from vertical <strong>{{ fmt(frame.pitch, 0) }}°</strong></label>
                         <div>
                             <button aria-label="Pitch toward vertical" :disabled="frame.status !== 'flying'" @pointerdown="hold('up', $event)" @pointerup="release('up')" @pointercancel="release('up')" @lostpointercapture="release('up')" @click="keyboardPitch('up', $event)">−</button>
@@ -458,16 +534,16 @@ onBeforeUnmount(() => {
                     </div>
                     <div class="throttle-controls">
                         <label for="ascent-throttle">Throttle <strong>{{ solidLit ? 'SOLID' : `${fmt(frame.throttle * 100)}%` }}</strong></label>
-                        <input id="ascent-throttle" type="range" min="0" max="1" step="0.01" :value="frame.throttle" :disabled="frame.status !== 'flying' || solidLit" @input="throttleTo($event.target.value)">
-                        <button class="secondary" :disabled="frame.status !== 'flying' || solidLit" @click="throttleTo(0)">Cutoff</button>
+                        <input id="ascent-throttle" type="range" min="0" max="1" step="0.01" :value="frame.throttle" :disabled="(!waiting && frame.status !== 'flying') || solidLit" @input="throttleTo($event.target.value)">
+                        <button class="secondary" :disabled="(!waiting && frame.status !== 'flying') || solidLit" @click="throttleTo(0)">Cutoff</button>
                     </div>
-                    <div class="separation">
+                    <div v-if="!onPad" class="separation">
                         <button class="secondary" :disabled="!frame.fairing || frame.status !== 'flying'" @click="separation('fairing')">Jettison fairing</button>
                         <button class="primary" :disabled="remainingStages < 2 || solidLit || frame.status !== 'flying'" @click="separation('stage')">Separate stage</button>
                     </div>
                 </div>
-                <p v-if="currentEngine && frame.ignitions" class="engine-state">{{ currentEngine.name }} · {{ Math.max(0, currentEngine.restarts + 1 - frame.ignitions) }} restarts left</p>
-                <p class="keyboard">← / → Pitch · ↑ / ↓ Throttle · X Cutoff · Space Stage · F Fairing · M Orbit · P Pause</p>
+                <p v-if="!onPad && currentEngine && frame.ignitions" class="engine-state">{{ currentEngine.name }} · {{ Math.max(0, currentEngine.restarts + 1 - frame.ignitions) }} restarts left</p>
+                <p v-if="!onPad" class="keyboard">← / → Pitch · ↑ / ↓ Throttle · X Cutoff · Space Stage · F Fairing · M Orbit · P Pause</p>
             </section>
         </div>
     </main>
@@ -704,6 +780,13 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .control-title h2 { font-size: 19px; }
 .control-title .eyebrow { margin-bottom: 3px; }
 .pilot { display: grid; grid-template-columns: 1fr 1.34fr auto; align-items: end; gap: 13px; margin-top: 9px; }
+.pilot.pad-pilot { grid-template-columns: minmax(0, 340px); }
+.pad-floor { align-items: end; }
+.pad-floor .countdown-clock { font: 700 clamp(26px, 5vw, 40px)/1 ui-monospace, monospace; color: var(--accent); }
+.pad-action { display: grid; flex: none; text-align: center; gap: 4px; pointer-events: auto; }
+.pad-action button { min-width: 96px; min-height: 44px; }
+.pad-action .keyboard { margin-top: 0; }
+.abort-action { color: #ffb8a8; border-color: #f0927f; }
 .pitch-controls label, .throttle-controls label { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
 .pitch-controls strong, .throttle-controls strong { font-family: ui-monospace, monospace; color: var(--text); }
 .pitch-controls > div { display: flex; gap: 4px; }

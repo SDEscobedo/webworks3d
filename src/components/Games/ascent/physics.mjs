@@ -5,6 +5,8 @@ export const MU = 3.986e14;
 export const ROTATION = 7.292115e-5;
 export const G0 = 9.80665;
 export const DT = 0.05;
+export const COUNTDOWN = 5;
+const IGNITION_LEAD = 1;
 export const RAD = Math.PI / 180;
 const SEA_PRESSURE = 101325;
 const gasConstant = 287.05287;
@@ -148,15 +150,74 @@ export function createFlight(vehicle, mission, program = defaultProgram) {
         vx: 0, vy: ROTATION * (RADIUS + 0.1), pitch: 0, angularRate: 0, command: 0, throttle: 1,
         fuel: vehicle.stages.map(stage => ({ ...stage.fuels })),
         ignition: vehicle.stages.map(stage => stage.engines.map(() => ({ on: false, starts: 0 }))),
-        fairing: !!vehicle.fairing, status: 'flying', phase: 'Climb', cleared: false,
+        fairing: !!vehicle.fairing, status: 'waiting', phase: 'Ready for launch', thrust: 0,
+        countdown: 0, released: false, cleared: false,
         maxQ: 0, peakG: 0, instability: 0, events: [],
     };
     refreshStack(flight);
     flight.telemetry = telemetry(flight);
-    if (!(vehicle.twr > 1)) fail(flight, 'Insufficient liftoff thrust');
-    else if (vehicle.stages.some(stage => stage.engines.length > 1)) fail(flight, 'Inline engines require separation rings');
-    else if (vehicle.stages.some(stage => stage.engines.length && !isEngine(stage.parts[0]))) fail(flight, 'Each stage needs its engine at the base');
     return flight;
+}
+
+export function startLaunch(flight) {
+    if (flight.status !== 'waiting') return false;
+    flight.status = 'countdown';
+    flight.countdown = COUNTDOWN;
+    flight.phase = 'Clamps engaged · engines off';
+    return true;
+}
+
+function returnToPad(flight, reason) {
+    flight.status = 'waiting';
+    flight.countdown = 0;
+    flight.phase = reason;
+    flight.thrust = 0;
+    // The ground crew rearms the starter for another attempt. Burned fuel stays spent.
+    for (const ignition of flight.ignition[0]) Object.assign(ignition, { on: false, starts: 0 });
+    flight.telemetry = telemetry(flight);
+}
+
+export function abortLaunch(flight) {
+    if (flight.status !== 'countdown') return false;
+    returnToPad(flight, 'Launch aborted · engines off');
+    return true;
+}
+
+function stepCountdown(flight) {
+    flight.countdown = Math.max(0, Math.round((flight.countdown - DT) / DT) * DT);
+    const stages = flight.vehicle.stages;
+    const fault = stages.some(stage => stage.engines.length > 1) ? 'Inline engines require separation rings'
+        : stages.some(stage => stage.engines.length && !isEngine(stage.parts[0])) ? 'Each stage needs its engine at the base' : '';
+    if (fault) {
+        if (!flight.countdown) returnToPad(flight, `Abort: ${fault}`);
+        return;
+    }
+    if (flight.countdown >= IGNITION_LEAD) return;
+
+    const ramp = (IGNITION_LEAD - flight.countdown) / IGNITION_LEAD;
+    const liquids = availableEngines(flight, false);
+    const fuel = flight.fuel[0];
+    for (const { engine, fraction } of liquids) {
+        fuel[engine.prop] = Math.max(0, fuel[engine.prop] - flowAt(engine, 1) * fraction * ramp * DT);
+    }
+    const engines = availableEngines(flight, flight.countdown === 0);
+    flight.thrust = engines.reduce((sum, { engine, fraction }) => sum + engine.slThrust * fraction * ramp, 0);
+    flight.telemetry = telemetry(flight);
+
+    if (flight.countdown) {
+        setIgnitions(flight, engines);
+        if (flight.thrust) flight.phase = 'Ignition · clamps engaged';
+        return;
+    }
+    const { twr } = flight.telemetry;
+    if (!(twr > 1)) {
+        returnToPad(flight, `Abort: TWR ${twr < 1 ? '<' : '='} 1 · ${twr.toFixed(3)} at T-0`);
+        return;
+    }
+    setIgnitions(flight, engines);
+    flight.released = true;
+    flight.status = 'flying';
+    flight.phase = 'Liftoff';
 }
 
 function refreshStack(flight) {
@@ -270,22 +331,23 @@ function hasLitSolid(flight) {
         engine.kind === 'motor' && flight.ignition[flight.stage][i].on && flight.fuel[flight.stage].solid > 1e-6);
 }
 
-function activeEngines(flight) {
+function availableEngines(flight, allowSolids = true) {
     const stage = flight.vehicle.stages[flight.stage];
     return stage.engines.flatMap((engine, i) => {
         const ignition = flight.ignition[flight.stage][i];
         const hasFuel = flight.fuel[flight.stage][engine.prop] > 1e-6;
-        const solidBurn = engine.kind === 'motor' && ignition.on;
-        if (!hasFuel || (!flight.throttle && !solidBurn)) {
-            ignition.on = false;
-            return [];
-        }
-        if (!ignition.on) {
-            if (ignition.starts > engine.restarts) return [];
-            ignition.starts++;
-            ignition.on = true;
-        }
-        return [{ engine, fraction: engine.kind === 'motor' ? 1 : clamp(flight.throttle, engine.min, 1) }];
+        const solid = engine.kind === 'motor';
+        if (!hasFuel || (solid ? !allowSolids || (!ignition.on && flight.released && !flight.throttle) : !flight.throttle)
+            || (!ignition.on && ignition.starts > engine.restarts)) return [];
+        return [{ engine, i, fraction: solid ? 1 : clamp(flight.throttle, engine.min, 1) }];
+    });
+}
+
+function setIgnitions(flight, engines) {
+    flight.ignition[flight.stage].forEach((ignition, i) => {
+        const on = engines.some(engine => engine.i === i);
+        if (on && !ignition.on) ignition.starts++;
+        ignition.on = on;
     });
 }
 
@@ -413,6 +475,10 @@ function compileRemaining(flight) {
 }
 
 export function stepFlight(flight) {
+    if (flight.status === 'countdown') {
+        stepCountdown(flight);
+        return;
+    }
     if (flight.status !== 'flying') return;
     const t = flight.telemetry;
     if (flight.program.enabled) guide(flight, t);
@@ -424,7 +490,8 @@ export function stepFlight(flight) {
 
     let remaining = DT;
     while (remaining > 1e-8) {
-        const engines = activeEngines(flight);
+        const engines = availableEngines(flight);
+        setIgnitions(flight, engines);
         const rates = {};
         const pressure = t.pressure / SEA_PRESSURE;
         for (const { engine, fraction } of engines) rates[engine.prop] = (rates[engine.prop] || 0) + fraction * flowAt(engine, pressure);

@@ -207,7 +207,23 @@ function makePad(parent) {
         box(tower, painted, 3.5, 0.18, 0.65, 2.15, 4.4 + i * 4.8, 0);
         box(tower, steel, 2.6, 0.10, 0.10, 1.95, 4.4 + i * 4.8 - 0.64, 0).rotation.z = 0.52;
     }
-    return pad;
+    const clamps = new THREE.Group();
+    pad.add(clamps);
+    const arms = [];
+    for (let i = 0; i < 3; i++) {
+        const mount = new THREE.Group();
+        mount.rotation.y = i * Math.PI * 2 / 3;
+        clamps.add(mount);
+        const base = new THREE.Group();
+        mount.add(base);
+        box(base, steel, 0.46, 0.36, 0.48, 0, 0.18, 0);
+        const arm = new THREE.Group();
+        arm.position.y = 0.34;
+        base.add(arm);
+        box(arm, yellow, 0.26, 0.19, 0.60, 0, 0, -0.23);
+        arms.push({ base, arm });
+    }
+    return { pad, arms };
 }
 
 function makeCoast(parent) {
@@ -564,7 +580,7 @@ export function createScene(host) {
     local.add(hangar, range, objects, debris);
     makeHangar(hangar);
     const coast = makeCoast(range);
-    const pad = makePad(range);
+    const { pad, arms } = makePad(range);
     const sky = makeSky(range);
     const stars = makeStars(range, 2900, 1300);
     const smoke = makeSmoke(range);
@@ -695,6 +711,12 @@ export function createScene(host) {
         const heightOnPad = Math.max(0, Math.min(1250, altitude));
         coast.visible = altitude < 6800;
         pad.visible = altitude < 2100;
+        if (!builder && pad.visible) {
+            for (const { base, arm } of arms) {
+                if (!flight.released) base.position.z = (parts[0]?.radius || 1) + 0.42;
+                arm.rotation.x = flight.released ? Math.PI / 2 : 0;
+            }
+        }
         const sideTravel = builder ? 0 : clamp(altitude * Math.sin(flight.pitch) * 0.21, -230, 230);
         const yaw = (builder ? 0.61 : 0.76) + angle;
         const spent = !builder && chunks.find(chunk => chunk.spent && flight.time - chunk.time < 5.8);
@@ -711,17 +733,18 @@ export function createScene(host) {
         camera.lookAt(sideTravel + departure * model.height * 0.33, heightOnPad + targetY * Math.cos(departure), 0);
         objects.position.set(sideTravel, heightOnPad, 0);
         model.group.rotation.set(0, builder ? 0.24 : 0, builder ? 0 : -flight.pitch);
-        model.group.visible = builder || flight.status !== 'failed' || flight.phase === 'Insufficient liftoff thrust';
-        if (!builder && flight.status === 'failed') model.group.visible = !flight.phase.match(/impact|breakup|tumble|buckling/i);
+        model.group.visible = builder || flight.status !== 'failed' || !/impact|breakup|tumble|buckling/i.test(flight.phase);
         const thrust = builder ? 0 : flight.thrust;
-        plume.visible = thrust > 0 && flight.status === 'flying';
+        plume.visible = thrust > 0 && (flight.status === 'flying' || flight.status === 'countdown');
         if (plume.visible) {
             const expansion = 1 + 1.76 * (1 - Math.exp(-altitude / 18500));
-            const strength = clamp(flight.throttle, 0.24, 1);
+            const strength = flight.status === 'countdown' ? clamp(1 - flight.countdown, 0.05, 1) : clamp(flight.throttle, 0.24, 1);
             const radius = parts[0]?.radius || 1;
-            const pulse = 1 + Math.sin(flight.time * 82) * 0.067;
-            plume.scale.set(radius * expansion * pulse, radius * (0.9 + 0.7 * strength) * pulse, radius * expansion * pulse);
-            for (const child of plume.children) if (child.material) child.material.uniforms.time.value = flight.time;
+            const plumeTime = flight.time - flight.countdown;
+            const pulse = 1 + Math.sin(plumeTime * 82) * 0.067;
+            const length = flight.status === 'countdown' ? 1.6 * strength : 0.9 + 0.7 * strength;
+            plume.scale.set(radius * expansion * pulse, radius * length * pulse, radius * expansion * pulse);
+            for (const child of plume.children) if (child.material) child.material.uniforms.time.value = plumeTime;
         }
         key.position.set(sideTravel + 13, heightOnPad + 29, 14);
         key.target.position.set(sideTravel, heightOnPad + targetY * 0.3, 0);
