@@ -51,4 +51,11 @@ export default [
         alt: 'Six Days, day 5: a pterosaur glides over a Mesozoic sea toward pale cliffs topped with conifers, a dark overhang and circling birds on the left, fish glinting below',
         tagline: 'Grow, then survive each day\'s crisis.',
     },
+    {
+        title: 'Entry',
+        route: '/g/Entry',
+        cover: '/games/entry-cover.webp',
+        alt: 'Entry gameplay: an ivory delta-wing spaceplane above the blue atmospheric limb of a rocky planet',
+        tagline: 'Deorbit. Ride the plasma. Land the spaceplane.',
+    },
 ];

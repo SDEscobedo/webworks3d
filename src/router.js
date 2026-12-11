@@ -43,6 +43,11 @@ const routes = [
         component: () => import('./components/Games/Ascent.vue'),
     },
     {
+        path: '/g/Entry',
+        name: 'Entry',
+        component: () => import('./components/Games/Entry.vue'),
+    },
+    {
         path: '/p/Particles',
         name: 'Particles',
         component: () => import('./components/ProceduralModels/Particles.vue'),
