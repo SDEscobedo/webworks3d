@@ -6,6 +6,11 @@ import { landmasses } from './earth-coast.mjs';
 const ivory = 0xe6e0cd;
 const dark = 0x303945;
 const amber = 0xf5bc68;
+// Orbit scene distances are measured in Earth radii.
+const orbitMinDistance = 1.02;
+const orbitMaxDistance = 48;
+const orbitMaxElevation = Math.PI / 2 - 0.02;
+const orbitInitialElevation = Math.atan(0.76);
 const metal = (color, metalness = 0.28, roughness = 0.4) => new THREE.MeshStandardMaterial({ color: new THREE.Color(color).convertSRGBToLinear(), metalness, roughness });
 const mesh = (geometry, material, parent, x = 0, y = 0, z = 0) => {
     const item = new THREE.Mesh(geometry, material);
@@ -479,7 +484,7 @@ function makeOrbitScene() {
     return { scene, globe, path, pathPoints, marker, ape, pee };
 }
 
-function drawOrbit(orbit, flight, camera, viewAngle, viewTilt, zoom, width, height) {
+function drawOrbit(orbit, flight, distance) {
     const { globe, path, pathPoints, marker, ape, pee } = orbit;
     const t = flight.telemetry;
     const facing = Math.atan2(t.ey, t.ex);
@@ -504,14 +509,7 @@ function drawOrbit(orbit, flight, camera, viewAngle, viewTilt, zoom, width, heig
     pee.visible = periRadius > 1;
     if (ape.visible) ape.position.set(-Math.cos(facing) * apoRadius, -Math.sin(facing) * apoRadius, 0.005);
     if (pee.visible) pee.position.set(Math.cos(facing) * periRadius, Math.sin(facing) * periRadius, 0.005);
-    const scale = Math.max(1.3, Math.min(8, apoRadius) * (Number.isFinite(apoRadius) ? 1.07 : 0.42));
-    const fit = scale * Math.max(1, height / width) * 3.52 / zoom;
-    for (const body of [marker, ape, pee]) body.scale.setScalar(Math.min(4, fit / 4.12));
-    const center = Number.isFinite(apoRadius) && apoRadius > 1.7 ? -(apoRadius - periRadius) * 0.30 : 0;
-    const look = new THREE.Vector3(center * Math.cos(facing), center * Math.sin(facing), 0);
-    camera.position.copy(look).add(new THREE.Vector3(Math.sin(viewAngle) * fit * 0.6, viewTilt * fit, fit));
-    camera.up.set(0, 1, 0);
-    camera.lookAt(look);
+    for (const body of [marker, ape, pee]) body.scale.setScalar(Math.min(4, distance / 4.12));
 }
 
 function makeExhaust() {
@@ -571,7 +569,8 @@ export function createScene(host) {
     renderer.domElement.setAttribute('aria-hidden', 'true');
     host.appendChild(renderer.domElement);
     const camera = new THREE.PerspectiveCamera(38, 1, 0.09, 14000);
-    const orbitCamera = new THREE.PerspectiveCamera(37, 1, 0.015, 240);
+    const orbitCamera = new THREE.PerspectiveCamera(37, 1, 0.005, 240);
+    const cameraTarget = new THREE.Vector3();
     const local = new THREE.Scene();
     const hangar = new THREE.Group();
     const range = new THREE.Group();
@@ -604,11 +603,12 @@ export function createScene(host) {
     let modelKey = '';
     let seenFlight = null;
     let eventIndex = 0;
-    let angle = 0;
-    let tilt = 0;
-    let zoom = 1;
+    const pose = { yaw: 0, tilt: 0, logDistance: 0 };
+    const goal = { ...pose };
+    let orbitFit = 1;
+    let resetPending = false;
     let dimensions = [1, 1];
-    let dragging = null;
+    const pointers = new Map();
     let renderedMode = '';
     let lastFrame = '';
     const chunks = [];
@@ -658,7 +658,14 @@ export function createScene(host) {
         }
     }
 
-    function draw({ mode, design, selected, flight, cover = false }) {
+    function clearPointers() {
+        for (const id of pointers.keys()) {
+            if (host.hasPointerCapture(id)) host.releasePointerCapture(id);
+        }
+        pointers.clear();
+    }
+
+    function draw({ mode, design, selected, flight, cover = false, elapsed }) {
         const width = host.clientWidth;
         const height = host.clientHeight;
         if (!width || !height) return;
@@ -670,10 +677,19 @@ export function createScene(host) {
                 cam.updateProjectionMatrix();
             }
         }
-        if (mode !== renderedMode) {
+        if (mode !== renderedMode || resetPending) {
+            if (mode !== renderedMode) clearPointers();
             renderedMode = mode;
-            angle = tilt = 0;
-            zoom = 1;
+            resetPending = false;
+            goal.yaw = goal.logDistance = 0;
+            goal.tilt = mode === 'orbit' ? orbitInitialElevation : 0;
+            Object.assign(pose, goal);
+            if (mode === 'orbit' && flight) {
+                // Fit the current orbit on entry/reset. Telemetry must not move the camera during a gesture.
+                const apoRadius = 1 + flight.telemetry.apoapsis / RADIUS;
+                const scale = Number.isFinite(apoRadius) ? Math.min(8, apoRadius) * 1.07 : 3.36;
+                orbitFit = Math.min(orbitMaxDistance, Math.max(1.3, scale) * Math.max(1, height / width) * 3.52);
+            }
         }
         if (seenFlight !== flight) {
             seenFlight = flight;
@@ -681,12 +697,23 @@ export function createScene(host) {
             lastFrame = '';
             windDownDebris();
         }
-        const stillKey = [mode, width, height, angle, tilt, zoom, cover, selected,
+        const blend = 1 - Math.exp(-elapsed * 18);
+        for (const axis of Object.keys(pose)) {
+            const remaining = goal[axis] - pose[axis];
+            pose[axis] = Math.abs(remaining) < 0.0001 ? goal[axis] : pose[axis] + remaining * blend;
+        }
+        const { yaw: angle, tilt, logDistance } = pose;
+        const stillKey = [mode, width, height, angle, tilt, logDistance, orbitFit, cover, selected,
             flight?.time, flight?.stage, flight?.fairing, flight?.status, design.parts.map(part => part.id + part.mass).join(',')].join('|');
         if (stillKey === lastFrame) return;
         lastFrame = stillKey;
         if (mode === 'orbit' && flight) {
-            drawOrbit(orbit, flight, orbitCamera, angle, 0.76 + tilt, zoom, width, height);
+            const distance = clamp(orbitFit * Math.exp(logDistance), orbitMinDistance, orbitMaxDistance);
+            const horizontal = distance * Math.cos(tilt);
+            orbitCamera.position.set(horizontal * Math.sin(angle), distance * Math.sin(tilt), horizontal * Math.cos(angle));
+            cameraTarget.set(0, 0, 0);
+            orbitCamera.lookAt(cameraTarget);
+            drawOrbit(orbit, flight, distance);
             renderer.render(orbit.scene, orbitCamera);
             return;
         }
@@ -724,13 +751,14 @@ export function createScene(host) {
         const targetY = spent ? (model.height + spent.at) * 0.45 - (flight.time - spent.time) * 1.22
             : model.height * (builder ? 0.49 : cover ? 0.35 : 0.40);
         const fit = Math.max(builder ? 10 : 14, subjectHeight * (builder ? 1.61 : 1.84)) *
-            Math.max(1, 0.83 * height / width) / zoom;
+            Math.max(1, 0.83 * height / width) * Math.exp(logDistance);
         const departure = builder ? 0 : Math.min(0.82, Math.abs(flight.pitch) * 0.63);
         const distance = fit * (cover ? 1.28 : !builder && altitude < 50 ? 1.12 : 1);
         const altitudePitch = !builder ? 0.15 * clamp(altitude / 120, 0, 1) : 0;
         const cameraY = (builder ? 0.31 : cover ? 0.30 : 0.21) + tilt + altitudePitch;
         camera.position.set(sideTravel + Math.sin(yaw) * distance, heightOnPad + (targetY * 0.61) + distance * cameraY, Math.cos(yaw) * distance);
-        camera.lookAt(sideTravel + departure * model.height * 0.33, heightOnPad + targetY * Math.cos(departure), 0);
+        cameraTarget.set(sideTravel + departure * model.height * 0.33, heightOnPad + targetY * Math.cos(departure), 0);
+        camera.lookAt(cameraTarget);
         objects.position.set(sideTravel, heightOnPad, 0);
         model.group.rotation.set(0, builder ? 0.24 : 0, builder ? 0 : -flight.pitch);
         model.group.visible = builder || flight.status !== 'failed' || !/impact|breakup|tumble|buckling/i.test(flight.phase);
@@ -782,32 +810,71 @@ export function createScene(host) {
     }
 
     function down(event) {
-        dragging = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
-        host.setPointerCapture?.(event.pointerId);
+        if (pointers.size && (pointers.size >= 2 || event.pointerType !== 'touch' ||
+            pointers.values().next().value.type !== 'touch')) return;
+        event.preventDefault();
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, type: event.pointerType });
+        host.setPointerCapture(event.pointerId);
     }
     function move(event) {
-        if (dragging?.pointer !== event.pointerId) return;
-        angle -= (event.clientX - dragging.x) * 0.009;
-        tilt = clamp(tilt + (event.clientY - dragging.y) * 0.005, -0.62, 0.73);
-        dragging.x = event.clientX;
-        dragging.y = event.clientY;
+        const pointer = pointers.get(event.pointerId);
+        if (!pointer) return;
+        const x = event.clientX;
+        const y = event.clientY;
+        if (pointers.size === 2) {
+            const other = [...pointers.values()].find(point => point !== pointer);
+            const before = Math.hypot(pointer.x - other.x, pointer.y - other.y);
+            const after = Math.hypot(x - other.x, y - other.y);
+            if (before > 0 && after > 0) zoomBy(Math.log(before / after));
+        } else {
+            goal.yaw -= (x - pointer.x) * 0.009;
+            const tilt = goal.tilt + (y - pointer.y) * 0.005;
+            goal.tilt = renderedMode === 'orbit' ? clamp(tilt, -orbitMaxElevation, orbitMaxElevation) : clamp(tilt, -0.62, 0.73);
+        }
+        pointer.x = x;
+        pointer.y = y;
     }
-    const end = () => { dragging = null; };
+    const end = event => pointers.delete(event.pointerId);
+    const preventMenu = event => event.preventDefault();
+    function zoomBy(amount) {
+        const orbitView = renderedMode === 'orbit';
+        const min = orbitView ? orbitMinDistance / orbitFit : 1 / 2.6;
+        const max = orbitView ? orbitMaxDistance / orbitFit : 1 / 0.61;
+        goal.logDistance = clamp(goal.logDistance + amount, Math.log(min), Math.log(max));
+    }
     function wheel(event) {
         event.preventDefault();
-        zoom = clamp(zoom * Math.exp(-event.deltaY * 0.0011), 0.61, 2.6);
+        const pixels = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? host.clientHeight : 1;
+        zoomBy(event.deltaY * pixels * 0.0011);
     }
     host.addEventListener('pointerdown', down);
     host.addEventListener('pointermove', move);
     host.addEventListener('pointerup', end);
     host.addEventListener('pointercancel', end);
+    host.addEventListener('lostpointercapture', end);
+    host.addEventListener('contextmenu', preventMenu);
     host.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('blur', clearPointers);
 
-    return { draw, dispose() {
+    return { draw, resetView() { resetPending = true; }, cameraState() {
+        const active = renderedMode === 'orbit' ? orbitCamera : camera;
+        const offset = active.position.clone().sub(cameraTarget);
+        return {
+            mode: renderedMode,
+            yaw: Math.atan2(offset.x, offset.z),
+            elevation: Math.atan2(offset.y, Math.hypot(offset.x, offset.z)),
+            distance: offset.length(),
+            target: cameraTarget.toArray(),
+        };
+    }, dispose() {
+        clearPointers();
+        window.removeEventListener('blur', clearPointers);
         host.removeEventListener('pointerdown', down);
         host.removeEventListener('pointermove', move);
         host.removeEventListener('pointerup', end);
         host.removeEventListener('pointercancel', end);
+        host.removeEventListener('lostpointercapture', end);
+        host.removeEventListener('contextmenu', preventMenu);
         host.removeEventListener('wheel', wheel);
         clearModel();
         windDownDebris();

@@ -231,6 +231,9 @@ function separation(action) {
 function toggleView() {
     if (flight.value?.released) view.value = view.value === 'orbit' ? 'chase' : 'orbit';
 }
+function resetView() {
+    scene?.resetView();
+}
 function togglePause() {
     if (flight.value?.status === 'flying') {
         paused.value = !paused.value;
@@ -239,6 +242,12 @@ function togglePause() {
 }
 
 function keydown(event) {
+    if (event.code === 'KeyR' && scene && !event.target.closest?.('input, select, textarea, [contenteditable]') &&
+        !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        if (!event.repeat) resetView();
+        return;
+    }
     if (mode.value !== 'flight') return;
     if (event.code === 'Escape' && flight.value?.status === 'countdown') {
         event.preventDefault();
@@ -290,7 +299,7 @@ function tick(timestamp) {
         }
     }
     scene?.draw({ mode: mode.value === 'builder' ? 'builder' : view.value, design: design.value,
-        selected: selected.value, flight: f, cover: cover.value });
+        selected: selected.value, flight: f, cover: cover.value, elapsed });
     animation = requestAnimationFrame(tick);
 }
 
@@ -316,6 +325,7 @@ onMounted(() => {
                 publish();
             },
             cover() { cover.value = true; },
+            camera() { return scene?.cameraState(); },
             state() { return frame.value; },
         };
     }
@@ -408,9 +418,12 @@ onBeforeUnmount(() => {
                 <div v-if="graphicsError" class="graphics-error">3D view requires WebGL.</div>
                 <div class="view-header">
                     <div class="view-label"><span></span>{{ mode === 'builder' ? 'Assembly bay' : onPad ? 'Launch pad' : view === 'orbit' ? 'Orbit map' : 'Flight camera' }}</div>
-                    <div v-if="frame?.released" class="view-actions">
-                        <button class="secondary" :aria-pressed="view === 'orbit'" @click="toggleView">{{ view === 'orbit' ? 'Chase view' : 'Orbit view' }}</button>
-                        <button class="secondary" :disabled="frame?.status !== 'flying'" @click="togglePause">{{ paused ? 'Resume' : 'Pause' }}</button>
+                    <div v-if="!graphicsError" class="view-actions">
+                        <button class="secondary" title="Reset view (R)" aria-keyshortcuts="R" @click="resetView">Reset view</button>
+                        <template v-if="frame?.released">
+                            <button class="secondary" :aria-pressed="view === 'orbit'" @click="toggleView">{{ view === 'orbit' ? 'Chase view' : 'Orbit view' }}</button>
+                            <button class="secondary" :disabled="frame.status !== 'flying'" @click="togglePause">{{ paused ? 'Resume' : 'Pause' }}</button>
+                        </template>
                     </div>
                 </div>
                 <div v-if="mode === 'builder'" class="view-floor">
@@ -543,7 +556,7 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
                 <p v-if="!onPad && currentEngine && frame.ignitions" class="engine-state">{{ currentEngine.name }} · {{ Math.max(0, currentEngine.restarts + 1 - frame.ignitions) }} restarts left</p>
-                <p v-if="!onPad" class="keyboard">← / → Pitch · ↑ / ↓ Throttle · X Cutoff · Space Stage · F Fairing · M Orbit · P Pause</p>
+                <p v-if="!onPad" class="keyboard">← / → Pitch · ↑ / ↓ Throttle · X Cutoff · Space Stage · F Fairing · M Orbit · P Pause · R Reset view</p>
             </section>
         </div>
     </main>
@@ -726,7 +739,7 @@ button:disabled { opacity: 0.43; cursor: default; }
 }
 .view-label span { width: 6px; height: 6px; border-radius: 50%; background: var(--ice); box-shadow: 0 0 10px #79ceecaa; }
 .view-tip { color: #c3cbd5; font-size: 11px; text-align: right; }
-.view-actions { display: flex; gap: 6px; }
+.view-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .view-actions button, .warp-label { pointer-events: auto; }
 .mission-brief { margin-top: 16px; border-left: 2px solid var(--accent); padding: 1px 0 1px 9px; }
 .mission-brief p { color: #ccd6e0; font-size: 13px; line-height: 1.4; margin-top: 5px; }
@@ -757,7 +770,7 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .program-fields input { width: 53px; }
 .workspace.flight { grid-template-columns: minmax(360px, 3.4fr) minmax(256px, 1fr); grid-template-areas: "viewport engineering" "controls engineering"; }
 .flight .viewport { min-height: clamp(400px, calc(100vh - 272px), 830px); }
-.flight-result { position: absolute; top: 68px; left: 16px; color: var(--text); background: #111c2df4; border: 1px solid #4c657c; border-radius: 5px; padding: 10px 13px; max-width: calc(100% - 32px); }
+.flight-result { position: absolute; top: 68px; left: 16px; color: var(--text); background: #111c2df4; border: 1px solid #4c657c; border-radius: 5px; padding: 10px 13px; max-width: calc(100% - 32px); pointer-events: none; }
 .flight-result.failed { border-color: #c87566; }
 .flight-result.failed .eyebrow { color: #ffa992; }
 .flight-result strong { font-size: 16px; }

@@ -202,6 +202,110 @@ async function verifyBrowser() {
     const capture = async (page, name, fullPage = false) => {
         await page.screenshot({ path: resolve(shotsPath, `ascent-${name}.png`), fullPage, animations: 'disabled' });
     };
+    const camera = page => page.evaluate(() => window.__ascent.camera());
+    async function canvasCenter(page) {
+        const canvas = page.locator('canvas');
+        await canvas.scrollIntoViewIfNeeded();
+        const box = await canvas.boundingBox();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }
+    async function mouseCamera(page, mode) {
+        await page.waitForFunction(mode => window.__ascent.camera().mode === mode, mode);
+        const { x, y } = await canvasCenter(page);
+        const initial = await camera(page);
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 68, y + 36, { steps: 4 });
+        await page.mouse.up();
+        await page.waitForFunction(({ yaw, elevation }) => {
+            const actual = window.__ascent.camera();
+            return actual.yaw < yaw - 0.4 && actual.elevation > elevation + 0.1;
+        }, initial);
+        const rotated = await camera(page);
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, -180);
+        await page.waitForFunction(distance => window.__ascent.camera().distance < distance * 0.95, rotated.distance);
+        const zoomed = await camera(page);
+        return {
+            yaw: Math.sign(rotated.yaw - initial.yaw),
+            elevation: Math.sign(rotated.elevation - initial.elevation),
+            distance: Math.sign(zoomed.distance - rotated.distance),
+        };
+    }
+    async function verifyOrbitCamera(page) {
+        const chaseButton = page.getByRole('button', { name: 'Chase view' });
+        const orbitButton = page.getByRole('button', { name: 'Orbit view' });
+        await chaseButton.click();
+        const chaseResponse = await mouseCamera(page, 'chase');
+        await orbitButton.click();
+        assert.deepEqual(await mouseCamera(page, 'orbit'), chaseResponse);
+        assert.deepEqual((await camera(page)).target, [0, 0, 0]);
+        await capture(page, 'orbit-drag-zoom');
+
+        const { x, y } = await canvasCenter(page);
+        await page.mouse.move(x, y);
+        const scrollY = await page.evaluate(() => {
+            document.addEventListener('wheel', event => { window.__wheelCancelled = event.defaultPrevented; }, { once: true });
+            return window.scrollY;
+        });
+        const min = 1.02;
+        const max = 48;
+        assert.ok((min - 1) * RADIUS < 150000 && (max - 1) * RADIUS > missions.find(m => m.id === 'gto').apoapsis);
+        const waitForDistance = distance => page.waitForFunction(distance =>
+            Math.abs(window.__ascent.camera().distance - distance) < 1e-7, distance);
+        await page.mouse.wheel(0, -8000);
+        await waitForDistance(min);
+        assert.equal(await page.evaluate(() => window.__wheelCancelled), true);
+        assert.equal(await page.evaluate(() => window.scrollY), scrollY);
+        await page.mouse.wheel(0, 100);
+        await waitForDistance(min * Math.exp(0.11));
+        await page.mouse.wheel(0, 8000);
+        await waitForDistance(max);
+        await page.mouse.wheel(0, -100);
+        await waitForDistance(max * Math.exp(-0.11));
+
+        await page.mouse.move(x, y);
+        await page.mouse.down({ button: 'right' });
+        await page.mouse.move(x, y + 220, { steps: 4 });
+        await page.mouse.up({ button: 'right' });
+        const maxElevation = Math.PI / 2 - 0.02;
+        await page.waitForFunction(elevation => Math.abs(window.__ascent.camera().elevation - elevation) < 1e-7, maxElevation);
+        const pole = await camera(page);
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 80, y + 60);
+        await page.mouse.up();
+        await page.waitForFunction(yaw => window.__ascent.camera().yaw < yaw - 0.6, pole.yaw);
+        near((await camera(page)).elevation, maxElevation, 1e-7, 'Elevation stays below the pole');
+        await page.keyboard.press('r');
+        await page.waitForFunction(() => window.__ascent.camera().yaw === 0);
+        const reset = await camera(page);
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, -8000);
+        await waitForDistance(min);
+        await page.getByRole('button', { name: 'Reset view' }).click();
+        await waitForDistance(reset.distance);
+        await capture(page, 'orbit-reset');
+    }
+    async function verifyOrbitTouch(page) {
+        const { x, y } = await canvasCenter(page);
+        const cdp = await page.context().newCDPSession(page);
+        const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+        const initial = await camera(page);
+        await touch('touchStart', [{ x, y, id: 1 }]);
+        await touch('touchMove', [{ x: x + 75, y: y + 38, id: 1 }]);
+        await touch('touchEnd');
+        await page.waitForFunction(({ yaw, elevation }) => {
+            const actual = window.__ascent.camera();
+            return actual.yaw < yaw - 0.5 && actual.elevation > elevation + 0.12;
+        }, initial);
+        await touch('touchStart', [{ x: x - 35, y, id: 1 }, { x: x + 35, y, id: 2 }]);
+        await touch('touchMove', [{ x: x - 60, y, id: 1 }, { x: x + 60, y, id: 2 }]);
+        await touch('touchEnd');
+        await page.waitForFunction(distance => window.__ascent.camera().distance < distance * 0.75, initial.distance);
+        await capture(page, 'orbit-touch');
+        await cdp.detach();
+    }
     let browser;
     try {
         let ready = false;
@@ -274,6 +378,7 @@ async function verifyBrowser() {
         assert.equal((await current(desktop)).status, 'success');
         await desktop.getByText('Orbit map', { exact: true }).waitFor();
         await capture(desktop, 'orbit');
+        await verifyOrbitCamera(desktop);
         await desktop.getByRole('button', { name: /Assembly/ }).click();
         await desktop.getByRole('checkbox', { name: 'Enable guidance' }).uncheck();
         await toPad(desktop);
@@ -325,6 +430,8 @@ async function verifyBrowser() {
         assert.ok((await current(phone)).command > 0, 'Touch pitch changes command');
         await phone.getByRole('button', { name: 'Orbit view' }).tap();
         assert.equal(await phone.getByText('Orbit map', { exact: true }).count(), 1);
+        await phone.waitForFunction(() => window.__ascent.camera().mode === 'orbit');
+        await verifyOrbitTouch(phone);
         await phone.getByRole('button', { name: 'Chase view' }).tap();
         assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth === innerWidth), 'Phone flight overflows horizontally');
         await capture(phone, 'phone-flight', true);
