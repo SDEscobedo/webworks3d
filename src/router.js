@@ -38,6 +38,11 @@ const routes = [
         component: () => import('./components/Games/PeerReview.vue'),
     },
     {
+        path: '/g/LinuxCastle',
+        name: 'LinuxCastle',
+        component: () => import('./components/Games/LinuxCastle.vue'),
+    },
+    {
         path: '/g/Ascent',
         name: 'Ascent',
         component: () => import('./components/Games/Ascent.vue'),

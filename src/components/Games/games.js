@@ -3,6 +3,13 @@
 // public/games/ (see scripts/render-game-cover.mjs) and add an entry here.
 export default [
     {
+        title: 'Linux Castle',
+        route: '/g/LinuxCastle',
+        cover: '/games/linux-castle-cover.webp',
+        alt: 'Warm stone towers and rust-red banners frame the main gate of Linux Castle',
+        tagline: 'Cross the gate. Explore the Linux kernel.',
+    },
+    {
         title: 'Ascent',
         route: '/g/Ascent',
         cover: '/games/ascent-cover.webp',
