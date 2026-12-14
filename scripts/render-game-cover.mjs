@@ -3,7 +3,7 @@
 // window.__lightClock, window.__swarmHarvest,
 // window.__sixDays).
 //
-// Usage (Node 22+, google-chrome installed):
+// Usage (Node 22+, google-chrome installed, or CHROME=<path to a Chrome binary>):
 //   npx vite --port 5199 --strictPort &      # dev server: the hooks exist only in dev
 //   node scripts/render-game-cover.mjs http://localhost:5199 [asteroid-miner|orbit-slinger|light-clock|swarm-harvest|six-days]
 //
@@ -192,37 +192,47 @@ const COMPOSE = {
     },
 
     async 'six-days'(send, ev) {
-        // Day 1-A of the survival game: the time craft over the dark,
-        // bombarded sea, lamp on, a red impact glow on the horizon
+        // Day 5-A by day: the time craft over the turquoise Jurassic lagoon,
+        // closing on the bait ball as Rhamphorhynchus dive on it and
+        // ichthyosaurs circle below, a pale limestone island beyond.
+        // SIX_DAYS_COVER (JSON) overrides any of P while composing.
+        const P = { seed: 3, run: 20, dist: 15, alt: 6, side: 4.5, back: 9, up: 2.4, ahead: 22, fov: 46, frames: 8, bright: 1.05,
+            ...JSON.parse(process.env.SIX_DAYS_COVER || '{}') };
         await send('Page.navigate', { url: `${BASE}/g/SixDays` });
         await sleep(2500);
         if (!(await ev('!!window.__sixDays'))) throw new Error('test hook missing: run against the vite dev server');
-        await ev(`window.__sixDaysSeed = 7`);
-        await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit1', key: '1' }))`);
-        await sleep(3000);
+        await ev(`window.__sixDaysSeed = ${P.seed}`);
+        await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit5', key: '5' }))`);
+        for (let i = 0; i < 20 && !(await ev(`!![...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Begin')`)); i++) await sleep(500);
         await ev(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Begin').click()`);
         for (let i = 0; i < 60 && !(await ev('!!(window.__sixDaysLevel && window.__sixDaysLevel._debug)')); i++) await sleep(500);
         if (!(await ev('!!window.__sixDaysLevel'))) throw new Error('level did not start');
-        await ev(`(() => {
+        await ev(`var P = ${JSON.stringify(P)}; (() => {
             const css = document.createElement('style');
             css.textContent = '.z-40 > *:not(:first-child) { display: none !important; }'
-                + ' canvas { filter: brightness(1.25) saturate(1.1); }';
+                + ' canvas { filter: brightness(' + P.bright + ') saturate(1.08); }';
             document.head.appendChild(css);
-            const r = window.__sixDaysLevel, d = r._debug;
-            d.setBot(true);
-            d.advance(2);
+            const r = window.__sixDaysLevel, d = r._debug, sim = d.sim;
+            if (sim.phase !== 'lagoon') throw new Error('day 5 did not open on the lagoon: ' + sim.phase);
+            d.setBot(false);
+            d.advance(P.run);
             r.pause();
-            // level flight toward the nearest volcano, seen from behind and to the right
-            const c = d.sim.craft, isl = d.sim.world.islands.reduce((m, q) => Math.hypot(q.x - c.x, q.z - c.z) < Math.hypot(m.x - c.x, m.z - c.z) ? q : m);
-            c.yaw = Math.atan2(isl.x - c.x, -(isl.z - c.z)); c.yawRate = 0; c.bank = 0; c.light = true;
+            // the craft on the far side of the bait ball from the nearest
+            // island, heading for the ball, so the island stands behind it
+            const ball = sim.allSites.find((q) => q.id === 'baitball');
+            const isl = sim.world.islands.reduce((m, q) => Math.hypot(q.x - ball.x, q.z - ball.z) < Math.hypot(m.x - ball.x, m.z - ball.z) ? q : m);
+            const L = Math.hypot(isl.x - ball.x, isl.z - ball.z) || 1, ux = (isl.x - ball.x) / L, uz = (isl.z - ball.z) / L;
+            const c = sim.craft;
+            c.x = ball.x - ux * P.dist; c.z = ball.z - uz * P.dist; c.y = P.alt;
+            c.yaw = Math.atan2(ux, -uz); c.yawRate = 0; c.bank = 0; c.pitch = 0;
             const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = -fz, rz = fx;
-            for (let i = 0; i < 6; i++) d.renderFrom(-fx * 9 + rx * 4.5, 2.2, -fz * 9 + rz * 4.5, fx * 20, 1.5, fz * 20, true, 42);
+            for (let i = 0; i < P.frames; i++) d.renderFrom(-fx * P.back + rx * P.side, P.up, -fz * P.back + rz * P.side, fx * P.ahead, -P.alt * 0.55, fz * P.ahead, true, P.fov);
         })()`);
         await sleep(800);
     },
 };
 
-const chrome = spawn('google-chrome', [
+const chrome = spawn(process.env.CHROME || 'google-chrome', [
     '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars',
     `--remote-debugging-port=${PORT}`, `--window-size=${W},${H}`, `--user-data-dir=${profile}`,
     '--no-first-run', 'about:blank',
