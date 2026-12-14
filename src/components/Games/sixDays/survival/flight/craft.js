@@ -69,16 +69,23 @@ const HULL = [[2.4, 0], [-1.8, 0], [-0.4, 2.6], [-0.4, -2.6]];
 // advance the craft one step; returns events as an array of [type, data]
 //   opts.top: altitude where a gentle push down starts (no hard wall)
 //   opts.safe: altitude above which the haze is dangerous (c.high 0..1)
+//   opts.mods: { speedK, turnK, liftK, sink, stall } a level's handicaps
+//     (ice, thin air): top speed, turn rate and climb are scaled, sink (m/s)
+//     pulls the craft down past the altitude hold, stall drops the nose
+const NO_MODS = { speedK: 1, turnK: 1, liftK: 1, sink: 0, stall: false };
 export function stepCraft(c, inp, dt, world, opts = {}) {
     const ev = [];
     const top = opts.top ?? 110;
+    const m = opts.mods || NO_MODS;
     const frame = c.framing ? CRAFT.frameSlow : 1;
     // turn: smoothed turn rate
-    const wantRate = clamp(inp.mx || 0, -1, 1) * CRAFT.turnRate * (c.framing ? CRAFT.frameTurn : 1);
+    const wantRate = clamp(inp.mx || 0, -1, 1) * CRAFT.turnRate * (c.framing ? CRAFT.frameTurn : 1) * (m.turnK ?? 1);
     c.yawRate += (wantRate - c.yawRate) * (1 - Math.exp(-CRAFT.yawAccel * dt));
     c.yaw = wrapAngle(c.yaw + c.yawRate * dt);
     // pitch: the stick sets the nose angle; released, the nose levels
-    const pin = clamp(inp.pitch ?? inp.climb ?? 0, -1, 1);
+    let pin = clamp(inp.pitch ?? inp.climb ?? 0, -1, 1);
+    // a stall: the nose drops whatever the stick says
+    if (m.stall) pin = -0.35 / CRAFT.pitchMax;
     const hands = Math.abs(pin) > 0.001;
     // released, the nose levels fast and the altitude hold takes over
     c.pitch += (pin * CRAFT.pitchMax * (c.framing ? 0.5 : 1) - c.pitch) * (1 - Math.exp(-(hands ? CRAFT.pitchRate : 7) * dt));
@@ -89,7 +96,7 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
         c.boostT = CRAFT.boostTime;
         ev.push(['boost', { x: c.x, y: c.y, z: c.z }]);
     }
-    let want = CRAFT.cruise * (1 + clamp(inp.my || 0, -1, 1)) * frame;
+    let want = CRAFT.cruise * (1 + clamp(inp.my || 0, -1, 1)) * frame * (m.speedK ?? 1);
     if (c.boostT > 0) { c.boostT -= dt; want = CRAFT.boostSpeed + want * 0.5; }
     const wet = c.y < 0;
     if (wet) want *= CRAFT.waterDrag;
@@ -98,10 +105,13 @@ export function stepCraft(c, inp, dt, world, opts = {}) {
     const hover = 1 - clamp01(c.speed / CRAFT.cruise);
     const hs = c.speed * Math.cos(c.pitch);
     c.vy = c.speed * Math.sin(c.pitch) + hover * pin * CRAFT.hoverLift * (wet ? 0.6 : 1);
+    if (c.vy > 0) c.vy *= m.liftK ?? 1;
     // altitude hold: with no pitch input the craft keeps the height it had
     // once the nose came level (no sink, no drift); pushes move the hold
     if (hands || Math.abs(c.pitch) > 0.05 || Math.abs(c.py) > 0.8 || Math.abs(c.holdY - c.y) > 6) c.holdY = c.y + c.vy * dt;
     else c.vy = clamp((c.holdY - c.y) * 3, -4, 4);
+    // a heavy craft (ice) sinks past the hold
+    if (m.sink > 0) { c.vy -= m.sink; c.holdY = Math.min(c.holdY, c.y + c.vy * dt); }
     // pushes decay
     const pd = Math.exp(-1.6 * dt);
     c.px *= pd; c.py *= pd; c.pz *= pd;

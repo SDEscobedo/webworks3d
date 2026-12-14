@@ -179,31 +179,36 @@ export function createMissionBase(seed, world, opts) {
             }
         }
         sim.shocks = sim.shocks.filter((s) => s.t * HAZ.shockSpeed < HAZ.shockMax * 1.2);
-        // lightning: a flicker, then a strike
-        if (opts.lightning) {
+        // lightning: a flicker, then a strike. opts.lightning spawns strikes
+        // around the craft; a level may push its own into sim.strikes (storm
+        // cells), and all of them are resolved here
+        const lightning = typeof opts.lightning === 'function' ? opts.lightning(sim) : opts.lightning;
+        if (lightning) {
             sim.strikeCd -= dt;
             if (sim.strikeCd <= 0) {
-                sim.strikeCd = rng.range(...opts.lightning) * (1 - 0.6 * c.high);
+                sim.strikeCd = rng.range(...lightning) * (1 - 0.6 * c.high);
                 const near = rng() < 0.3 + HAZ.highNear * c.high;
                 const a = rng() * Math.PI * 2, d = near ? rng.range(2, 14) : rng.range(25, 110);
                 const x = c.x + Math.cos(a) * d + Math.sin(c.yaw) * c.speed * HAZ.lightningWarn, z = c.z + Math.sin(a) * d - Math.cos(c.yaw) * c.speed * HAZ.lightningWarn;
                 sim.strikes.push({ id: sim.nextId++, x, z, y: Math.max(0, world.height(x, z)), t: 0, warn: HAZ.lightningWarn });
                 sim.emit('lightningWarn', { x, z, near });
             }
-            for (const s of sim.strikes) {
-                s.t += dt;
-                if (s.done || s.t < s.warn) continue;
-                s.done = true;
-                const hd = Math.hypot(c.x - s.x, c.z - s.z);
-                sim.emit('lightning', { x: s.x, y: s.y, z: s.z, near: Math.max(0, 1 - hd / 60) });
-                if (hd < HAZ.lightningRadius && c.y > -0.5) sim.hurt(HAZ.lightningDamage, 'lightning');
-            }
-            sim.strikes = sim.strikes.filter((s) => s.t < s.warn + 0.4);
         }
+        for (const s of sim.strikes) {
+            s.t += dt;
+            if (s.done || s.t < s.warn) continue;
+            s.done = true;
+            const hd = Math.hypot(c.x - s.x, c.z - s.z);
+            sim.emit('lightning', { x: s.x, y: s.y, z: s.z, near: Math.max(0, 1 - hd / 60), top: s.top });
+            if (hd < HAZ.lightningRadius && c.y > -0.5 && c.y < (s.top ?? Infinity)) sim.hurt(HAZ.lightningDamage, 'lightning');
+        }
+        sim.strikes = sim.strikes.filter((s) => s.t < s.warn + 0.4);
         // hot plumes over vents
+        // (warm ones, like steam vents, do no harm: a level reads them)
         for (const p of sim.plumes) {
+            if (p.warm) continue;
             if (Math.hypot(c.x - p.x, c.z - p.z) < p.r && c.y > p.y && c.y < p.y + p.h) {
-                sim.hurt(HAZ.plumeDamage * dt, 'heat');
+                sim.hurt((p.damage ?? HAZ.plumeDamage) * dt, 'heat');
                 if (sim.t - (p.lastT || -9) > 0.6) { p.lastT = sim.t; sim.emit('plume'); }
             }
         }
@@ -213,7 +218,7 @@ export function createMissionBase(seed, world, opts) {
     function stepDisturb() {
         const c = sim.craft;
         for (const s of sim.allSites || sim.sites) {
-            if (s.gone) continue;
+            if (s.gone || s.untouchable) continue;
             const hd = Math.hypot(c.x - s.x, c.z - s.z);
             const above = c.y - s.y;
             const touch = hd < s.r * 0.95 && above < 2.4;
@@ -276,7 +281,7 @@ export function createMissionBase(seed, world, opts) {
             return sim.phase !== 'outcome';
         }
         const wasHigh = c.high > 0;
-        for (const [type, data] of stepCraft(c, inp, dt, world, { top: opts.ceiling ? opts.ceiling(sim) : 110, safe: opts.safeAlt })) {
+        for (const [type, data] of stepCraft(c, inp, dt, world, { top: opts.ceiling ? opts.ceiling(sim) : 110, safe: opts.safeAlt, mods: opts.craftMods ? opts.craftMods(sim) : null })) {
             if (type === 'scrape') { sim.emit(type, data); sim.hurt(HAZ.scrapeDamage + HAZ.scrapeExtra * (data.sev || 0), data.water ? 'water' : 'terrain'); continue; }
             if (type === 'crash') {
                 sim.emit('crash', data);

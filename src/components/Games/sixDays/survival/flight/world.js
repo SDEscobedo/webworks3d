@@ -42,7 +42,9 @@ export const WORLD = {
     islands: 6,
 };
 
-// Build the archipelago. opts: { islands, seed salt }.
+// Build the archipelago. opts: { islands, flats }. flats: how many islands
+// (after the big volcano) get a wide tidal flat on one side: a sector of the
+// shelf raised to a metre or two of water, where stromatolites grow (day 2).
 export function createWorld(seed, opts = {}) {
     const rng = createRng((seed * 7919 + 13) >>> 0);
     const n = opts.islands || WORLD.islands;
@@ -63,6 +65,14 @@ export function createWorld(seed, opts = {}) {
         if (islands.some((o) => Math.hypot(o.x - isl.x, o.z - isl.z) < (o.r + isl.r) * 1.6)) continue;
         islands.push(isl);
         i++;
+    }
+    // tidal flats: on the side facing the open middle of the map, so the
+    // flats are reachable and the shelf beyond them drops to deeper water
+    if (opts.flats) {
+        islands.slice(1).sort((p, q) => q.r - p.r).slice(0, opts.flats).forEach((isl) => {
+            isl.flatA = Math.atan2(-isl.z, -isl.x) + rng.range(-0.6, 0.6);
+            isl.flatW = rng.range(0.75, 1.0); // half-width of the sector, rad
+        });
     }
     const world = { seed, islands, pools: [], radius: WORLD.radius };
     world.height = (x, z) => heightAt(world, x, z);
@@ -86,7 +96,15 @@ export function baseHeight(world, x, z) {
         // a broad shallow shelf around each island: the vent fields
         const sk = smooth((isl.r * 2.5 - d) / (isl.r * 0.7));
         if (sk > 0) {
-            const level = -3.6 - 4.4 * clamp01((d - isl.r) / (isl.r * 0.9)) + 2.2 * (fbm(x * 0.05, z * 0.05, 4) - 0.5);
+            let level = -3.6 - 4.4 * clamp01((d - isl.r) / (isl.r * 0.9)) + 2.2 * (fbm(x * 0.05, z * 0.05, 4) - 0.5);
+            if (isl.flatA != null) {
+                // the flat: about 1.5 m of water, gently channelled
+                const w = flatWeight(isl, x, z, d);
+                if (w > 0) {
+                    const flat = -1.5 + 1.1 * (fbm(x * 0.035, z * 0.035, 6) - 0.5) - 0.9 * Math.pow(ridged(x * 0.02, z * 0.02, 8, 2), 3);
+                    level += (flat - level) * w;
+                }
+            }
             h = Math.max(h, h + (level - h) * sk);
         }
         if (d > isl.r * 1.15) continue;
@@ -105,6 +123,14 @@ export function baseHeight(world, x, z) {
         h = Math.max(h, cone - 4.2 + 4.2 * smooth(t * 3.2));
     }
     return h;
+}
+
+// how much of an island's tidal flat covers (x, z): 0..1
+export function flatWeight(isl, x, z, d = Math.hypot(x - isl.x, z - isl.z)) {
+    if (isl.flatA == null) return 0;
+    const ang = Math.atan2(z - isl.z, x - isl.x);
+    const off = Math.abs(Math.atan2(Math.sin(ang - isl.flatA), Math.cos(ang - isl.flatA)));
+    return smooth((isl.flatW - off) / 0.35) * smooth((isl.r * 2.15 - d) / (isl.r * 0.35)) * smooth((d - isl.r * 0.7) / (isl.r * 0.25));
 }
 
 export function heightAt(world, x, z) {

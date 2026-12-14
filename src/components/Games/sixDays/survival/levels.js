@@ -10,6 +10,7 @@
 // the others are the creature levels (LevelPlay.vue).
 import { DAYS } from '../timeline.js';
 import { createDay1Sim, day1Bot } from './day1.js';
+import { createDay2Sim, day2Bot } from './day2.js';
 import { createDay5Sim, day5Bot } from './day5.js';
 
 const LEVELS = [
@@ -18,9 +19,18 @@ const LEVELS = [
         createSim: createDay1Sim, bot: day1Bot, view: 'day1',
         mission: 'Photograph the vent life in the dark, live through the Great Clearing, then photograph life meeting the light and the Sun (hypothesis)',
         missionShort: 'Dark waters, the clearing',
+        phases: 'explore>clearing>light>crisis>sun>portal>outcome',
         globeT: 4.4e9, // the hazy early Earth at the axis start
     },
-    { id: 'day2', day: 2, title: 'The expanse', playable: false, globeT: 3.8e9 },
+    {
+        id: 'day2', day: 2, title: 'The expanse', playable: true, kind: 'flight',
+        createSim: createDay2Sim, bot: day2Bot, view: 'day2',
+        mission: 'Photograph the oxygen makers on the tidal flats among the storms, see the sky turn blue, climb above the storms, then photograph the last open water as the ice closes in',
+        missionShort: 'Oxygen makers, the blue sky, the ice',
+        phases: 'flats>oxidation>climb>freeze>portal>outcome',
+        controls: { lamp: false, climbHold: true }, // no lamp in daylight; the Climb button takes its place
+        globeT: 3.8e9,
+    },
     { id: 'day3', day: 3, title: 'Dry land and seed', playable: false, globeT: 2.3e9 },
     { id: 'day4', day: 4, title: 'Lights for seasons', playable: false, globeT: 355e6 },
     {
