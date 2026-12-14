@@ -96,7 +96,7 @@ const CAPTIONS = {
 };
 
 export function createDay6Sim(seed = 1) {
-    const world = createLandWorld(seed + 6000, { main: { r: 150, h: 22, d: 105 }, islands: [{ r: 46, h: 14 }], rivers: 3 });
+    const world = createLandWorld(seed + 6000, { continental: { h: 22 }, rivers: 3 });
     const rng = createRng(seed * 83 + 7);
     const P = placer(world, rng);
     const main = world.islands[0];
@@ -126,13 +126,13 @@ export function createDay6Sim(seed = 1) {
     }, gap);
     const plain = (gap = 34) => spot(main.x, main.z, 10, main.r * 0.8, 1.5, 16, 2.6, gap) || spot(main.x, main.z, 5, main.r * 0.9, 1, 22, 4, 20);
     const moving = (p) => (p ? { cx: p.x, cz: p.z, ang: rng() * 6.28 } : {});
-    // the ice sheet lies along the far side of the land from the sea's middle
-    const ia = Math.atan2(main.z, main.x);
+    // the ice sheet comes down over the high ground, on the uphill side
+    const ia = main.up;
     const iceP = { x: main.x + Math.cos(ia) * main.r * 0.75, z: main.z + Math.sin(ia) * main.r * 0.75 };
     // a point's place relative to the ice front: lz > 0 is under the ice
     const iceLz = (x, z) => ((x - iceP.x) * Math.cos(ia) + (z - iceP.z) * Math.sin(ia));
     const iceLat = (x, z) => Math.abs(-(x - iceP.x) * Math.sin(ia) + (z - iceP.z) * Math.cos(ia));
-    const underIce = (x, z) => iceLz(x, z) > -28 && iceLat(x, z) < 200;
+    const underIce = (x, z) => iceLz(x, z) > -28 && iceLat(x, z) < 480;
     let avoidIce = false;
 
     // ---------- act 1: the grassland ----------
@@ -142,7 +142,7 @@ export function createDay6Sim(seed = 1) {
         else if (sp.where === 'pond') p = nearRiver(R, 0.3, 2.2, 4, 12) || nearRiver(R2, 0.3, 3, 4, 16) || nearRiver(R3, 0.2, 4, 3, 20, 20);
         else if (sp.where === 'wood') p = nearRiver(R2, 1.5, 14, 14, 40) || plain();
         else if (sp.where === 'sky') {
-            // the ash cloud comes from the west: low over the land's western edge
+            // the ash cloud comes from the west, low over the far plain
             p = { x: main.x - main.r * 0.7, y: 0, z: main.z };
             p.y = Math.max(55, world.height(p.x, p.z) + 45);
             P.placed.push(p);
@@ -204,7 +204,7 @@ export function createDay6Sim(seed = 1) {
             const c = s.craft;
             let x = c.x + Math.sin(c.yaw) * 60, z = c.z - Math.cos(c.yaw) * 60;
             const lz = iceLz(x, z);
-            if (lz > -40 && iceLat(x, z) < 210) { x -= Math.cos(ia) * (lz + 40); z -= Math.sin(ia) * (lz + 40); }
+            if (lz > -40 && iceLat(x, z) < 490) { x -= Math.cos(ia) * (lz + 40); z -= Math.sin(ia) * (lz + 40); }
             return { x, y: Math.min(Math.max(c.y, world.height(x, z) + 16), 90), z };
         },
         ambient: (s, site) => (site.glow ? 1 : s.phase === 'grassland' ? 1 - 0.4 * s.ash : s.phase === 'blizzard' ? 1 - 0.45 * s.blizzard : 1),
@@ -224,7 +224,7 @@ export function createDay6Sim(seed = 1) {
         const dir = (x, z) => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][((Math.round(Math.atan2(x, -z) / (Math.PI / 4)) % 8) + 8) % 8];
         if (s.where === 'pond') return `at a waterhole by a river, ${dir(s.x, s.z)} of the middle`;
         if (s.where === 'sky') return 'in the sky to the west';
-        if (s.where === 'ice') return 'along the ice sheet at the land\'s far edge';
+        if (s.where === 'ice') return `along the ice sheet, ${dir(s.x, s.z)} of the middle`;
         if (s.where === 'camp') return `by a river, ${dir(s.x, s.z)} of the middle`;
         if (s.where === 'wood') return `in the trees by a river, ${dir(s.x, s.z)} of the middle`;
         return `on the plain, ${dir(s.x, s.z)} of the middle`;
@@ -279,7 +279,7 @@ export function createDay6Sim(seed = 1) {
         // ---------- the ice sheet: a wall the craft cannot fly into ----------
         if (s.era === 1) {
             const lz = iceLz(c.x, c.z);
-            if (lz > -18 && iceLat(c.x, c.z) < 190 && c.y < 62 + Math.max(0, lz) * 0.12) {
+            if (lz > -18 && iceLat(c.x, c.z) < 470 && c.y < 62 + Math.max(0, lz) * 0.12) {
                 const k = lz + 18;
                 c.x -= Math.cos(ia) * k; c.z -= Math.sin(ia) * k;
             }

@@ -51,6 +51,9 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
     scene.add(terrain.group);
     const ocean = createOcean(a, { heightTex, normalTex: waterNormal, shared, look, ext: extra.ocean });
     scene.add(ocean.group);
+    // an open continent has no sea in sight: the water plane would only lie
+    // hidden under the land
+    if (world.continental) ocean.group.visible = false;
     // life
     const lives = new Map();
     const sources = [];

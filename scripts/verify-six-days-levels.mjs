@@ -28,6 +28,7 @@ const D1A = await load('day1a.js');
 const D1 = await load('day1.js');
 const D2 = await load('day2.js');
 const D2B = await load('day2b.js');
+const D4 = await load('day4.js');
 const D6 = await load('day6.js');
 const ST = await load('flight/storms.js');
 const J = await load('journal.js');
@@ -431,6 +432,20 @@ function litSim(seed) {
         under += sim.allSites.filter((q) => q.era === 1 && q.id !== 'icesheet' && sim.underIce(q.x, q.z)).length;
     }
     ok('day 6: no ice-age life is placed under the ice sheet', under === 0, String(under));
+}
+
+// ---------- days 4 and 6: open land, no sea in sight ----------
+{
+    // the whole flying area and well beyond it stays above the water line
+    const dry = (sim) => {
+        let low = Infinity;
+        for (let x = -600; x <= 600; x += 12) for (let z = -600; z <= 600; z += 12) low = Math.min(low, sim.world.height(x, z));
+        return low;
+    };
+    for (const [name, make] of [['day 4', (s) => D4.createDay4Sim(s)], ['day 6', (s) => D6.createDay6Sim(s)]]) {
+        const lows = [1, 2, 3, 4, 5].map((s) => dry(make(s)));
+        ok(`${name}: an open continent, with no sea anywhere in view`, lows.every((h) => h > 0.2), lows.map((h) => h.toFixed(2)).join(' '));
+    }
 }
 
 console.log(`${passed} passed, ${failed} failed`);

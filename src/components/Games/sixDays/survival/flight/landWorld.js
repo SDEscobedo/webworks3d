@@ -17,8 +17,10 @@ export const LAND = {
 };
 
 // opts: { main: { r, h, d }, islands: [{ r, h }], rivers, wet (lower, wetter
-// land), seaFloor }
+// land), seaFloor, continental: { h } (no sea: an open plain to the horizon,
+// see createContinent) }
 export function createLandWorld(seed, opts = {}) {
+    if (opts.continental) return createContinent(seed, opts);
     const rng = createRng((seed * 4099 + 71) >>> 0);
     const m = opts.main || {};
     const a0 = rng() * Math.PI * 2;
@@ -67,6 +69,7 @@ function landU(isl, x, z) {
 }
 
 export function groundAt(world, x, z) {
+    if (world.continental) return continentAt(world, x, z);
     // the sea floor: swells and a shelf near the land
     let h = world.seaFloor + 4 * fbm(x * 0.011, z * 0.011, 3);
     for (const isl of world.islands) {
@@ -87,6 +90,72 @@ export function groundAt(world, x, z) {
         h = Math.max(h, -0.6 + (e + 0.6) * beach);
     }
     return h;
+}
+
+// ---------- the open continent ----------
+// No coast anywhere in sight: a plain that runs on past the horizon, low on
+// one side and rising on the other into hills and old worn mountains
+// (main.up points uphill), with rivers crossing it from the high ground to
+// the low. The one "island" is the land itself, centred on the start.
+function createContinent(seed, opts) {
+    const rng = createRng((seed * 4099 + 71) >>> 0);
+    const c = opts.continental === true ? {} : opts.continental;
+    const main = { x: 0, z: 0, r: LAND.radius, h: c.h ?? 22, seed: Math.floor(rng() * 1000), stretch: 1, ang: 0, up: rng() * Math.PI * 2, main: true, continental: true };
+    const world = { seed, islands: [main], pools: [], radius: LAND.radius, rivers: [], land: true, continental: true, wet: !!opts.wet, seaFloor: opts.seaFloor ?? LAND.seaFloor };
+    world.ground = (x, z) => groundAt(world, x, z);
+    const nRiv = opts.rivers ?? 3;
+    for (let k = 0; k < nRiv; k++) world.rivers.push(makeContinentRiver(world, main, rng, k, nRiv));
+    world.height = (x, z) => heightAt(world, x, z);
+    world.riverAt = (x, z, maxD = 60) => riverAt(world, x, z, maxD);
+    return world;
+}
+
+function continentAt(world, x, z) {
+    const m = world.islands[0];
+    // -1 at the low side of the play area, +1 at the high side
+    const s = (x * Math.cos(m.up) + z * Math.sin(m.up)) / m.r;
+    const swell = fbm(x * 0.0055 + m.seed, z * 0.0055, m.seed + 5, 3);
+    const hills = fbm(x * 0.019, z * 0.019, m.seed + 1, 4);
+    const ridge = ridged(x * 0.011 + m.seed, z * 0.011, m.seed + 2, 4);
+    let e = 2.6 + m.h * 0.42 * smooth((s + 1.3) / 2.8);
+    e += m.h * 0.5 * (swell - 0.45);
+    e += m.h * 0.3 * (hills - 0.4) * (0.35 + 0.65 * smooth((s + 0.3) / 1.1));
+    e += m.h * 0.95 * Math.pow(ridge, 2.2) * smooth((s - 0.45) / 0.6);
+    if (world.wet) e *= 0.6;
+    return Math.max(1.8, e);
+}
+
+// a river across the plain: from the high ground to past the low edge
+function makeContinentRiver(world, m, rng, k, n) {
+    const off = k - (n - 1) / 2;
+    const as = m.up + off * 0.75 + rng.range(-0.2, 0.2);
+    const sd = m.r * rng.range(0.55, 0.85);
+    const am = m.up + Math.PI - off * 0.55 + rng.range(-0.15, 0.15);
+    const md = m.r + 110;
+    const sx = Math.cos(as) * sd, sz = Math.sin(as) * sd, mx = Math.cos(am) * md, mz = Math.sin(am) * md;
+    const N = 60, pts = [];
+    const L = Math.hypot(mx - sx, mz - sz);
+    const nx = -(mz - sz) / L, nz = (mx - sx) / L;
+    const ph = rng() * 6.283, amp = rng.range(12, 20), waves = rng.range(3, 4.4);
+    for (let i = 0; i < N; i++) {
+        const t = i / (N - 1);
+        const mw = amp * Math.sin(t * Math.PI * waves + ph) * Math.sin(Math.PI * t) * (0.6 + t * 0.8);
+        pts.push({ x: sx + (mx - sx) * t + nx * mw, z: sz + (mz - sz) * t + nz * mw, t });
+    }
+    // a smooth fall from the uplands to the plain, always below the banks
+    const b0 = groundAt(world, pts[0].x, pts[0].z) - 2;
+    const bEnd = Math.max(1.4, groundAt(world, mx, mz) - 2.2);
+    for (const p of pts) {
+        p.bed = Math.max(1.2, Math.min(b0 + (bEnd - b0) * Math.pow(p.t, 0.8), groundAt(world, p.x, p.z) - 1.6));
+        const braid = Math.exp(-Math.pow((p.t - 0.55) / 0.09, 2));
+        p.w = 1.4 + 4.6 * p.t + 4 * braid;
+        p.braid = braid;
+    }
+    for (let i = 1; i < N; i++) if (pts[i].bed > pts[i - 1].bed - 0.01) pts[i].bed = Math.max(1.0, pts[i - 1].bed - 0.01);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p of pts) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
+    const pad = 30;
+    return { id: k, pts, falls: 0, box: [minX - pad, maxX + pad, minZ - pad, maxZ + pad], mouth: pts[N - 1], source: pts[0], island: m, valley: 20 };
 }
 
 // ---------- rivers ----------

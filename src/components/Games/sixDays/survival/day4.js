@@ -8,7 +8,7 @@
 //           oxygen higher than today, lightning starts a wildfire that
 //           spreads through the swamp: photograph its life ahead of the
 //           fire, then the charcoal it leaves.
-//   jump    a time portal: the same coast about 50 million years later,
+//   jump    a time portal: the same river plain about 50 million years later,
 //           drifted with the continent toward the South Pole.
 //   polar   the Late Permian, about 255 million years ago: Glossopteris
 //           forests at high southern latitude. Autumn: the sun sinks lower
@@ -81,7 +81,7 @@ export const DYING_4C = [
 
 const CAPTIONS = {
     swamp: 'About 305 million years ago: the coal swamps. Lightning is coming: the air holds more oxygen than today and a fire will spread fast. The survey has marked the plants; the animals need the sonar. Photograph the swamp ahead of the fire, then the charcoal it leaves.',
-    jump0: 'The coal swamp is in the Field Journal. A time portal opened: through it, the same coast about 50 million years later, carried toward the South Pole.',
+    jump0: 'The coal swamp is in the Field Journal. A time portal opened: through it, the same river plain about 50 million years later, carried toward the South Pole.',
     polar: 'About 255 million years ago, near the South Pole: Glossopteris forests in autumn. The sun sinks every day; the polar night is coming. Use the searchlight as it gets dark.',
     dying: 'The end of the Permian: far away the Siberian Traps erupt. Hot, acid storms sweep over the land and the forest dies behind them. Photograph the last stand before they reach it.',
     portal: 'The last forest is in the Field Journal. A time portal opened; ahead lies the Triassic, and in time the first dinosaurs.',
@@ -93,7 +93,7 @@ const CAPTIONS = {
 };
 
 export function createDay4Sim(seed = 1) {
-    const world = createLandWorld(seed + 4000, { rivers: 3, wet: true });
+    const world = createLandWorld(seed + 4000, { continental: { h: 22 }, rivers: 3, wet: true });
     const rng = createRng(seed * 61 + 5);
     const P = placer(world, rng);
     const main = world.islands[0];
@@ -150,7 +150,7 @@ export function createDay4Sim(seed = 1) {
         else if (sp.where === 'open') { p = near(sp.id === 'gorgonopsian' ? R : R3, 1, 10, 18, 50, 2.5); if (p) extra = { cx: p.x, cz: p.z, ang: rng() * 6.28 }; }
         else if (sp.where === 'river') { const q = riverPoint(R, sp.rt); p = { x: q.x, y: Math.max(q.bed + 0.3, 0), z: q.z }; P.placed.push(p); }
         else if (sp.where === 'sky') {
-            // over the far side of the continent from the middle
+            // over the land, well out from the middle
             const a = Math.atan2(main.z, main.x) + rng.range(-0.6, 0.6), d = main.r * 0.6;
             p = { x: main.x + Math.cos(a) * d, y: 0, z: main.z + Math.sin(a) * d };
             p.y = Math.max(60, world.height(p.x, p.z) + 45);

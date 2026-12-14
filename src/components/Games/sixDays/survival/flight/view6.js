@@ -182,7 +182,7 @@ function createSteppe(a, sim, shared, quality) {
 
 // the front of the ice sheet: a blue-white cliff with a rising, crevassed top
 function iceSheetGeometry(seed) {
-    const NX = 72, NZ = 36, W = 380, D = 200;
+    const NX = 150, NZ = 44, W = 1000, D = 700;
     const pos = [], col = [], idx = [];
     const white = new THREE.Color(0xf2f6fa), blue = new THREE.Color(0x9cc4dc), deep = new THREE.Color(0x6a9ab8), grey = new THREE.Color(0xb8c0c4), c = new THREE.Color();
     const front = (x) => Math.sin(x * 0.021 + seed) * 14 + Math.sin(x * 0.073 + seed * 2) * 5;
@@ -195,8 +195,8 @@ function iceSheetGeometry(seed) {
             const into = zz - f;
             const cliff = smooth(into / 7);
             const n = fbm(x * 0.03 + 9, zz * 0.03 + 3, 65, 3);
-            const end = smooth((W / 2 - Math.abs(x)) / 50);
-            let y = -10 + cliff * (44 + into * 0.12 + n * 10) * end;
+            const end = smooth((W / 2 - Math.abs(x)) / 120);
+            let y = -10 + cliff * (58 + Math.min(into, 260) * 0.12 + n * 10) * end;
             // crevasses: shallow trenches across the top
             const cr = Math.max(0, Math.sin(x * 0.18 + zz * 0.05 + n * 4) - 0.85) * 18;
             if (into > 10) y -= cr;

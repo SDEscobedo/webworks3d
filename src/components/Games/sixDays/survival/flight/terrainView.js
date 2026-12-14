@@ -124,6 +124,19 @@ export function createTerrain(a, world, { sites = [], rockNormal, shared, look, 
     const group = new THREE.Group();
     // the sea floor, a little below the island meshes where they overlap
     const own = { colorAt: ext.colorAt, colorAtB: ext.colorAtB };
+    if (world.continental) {
+        // an open continent: a fine mesh over the play area and a coarse ring
+        // round it out past the fog, whose inner part sinks out of sight
+        // under the fine one
+        const segs = Math.round((ext.maxSegs || 150) * 1.35);
+        group.add(new THREE.Mesh(displaced(a, world, 0, 0, world.radius * 2 + 100, segs, 0, sites, { lava: false, extra: look.extra, ...own }), mat));
+        const far = displaced(a, world, 0, 0, 2800, 140, 0.35, sites, { lava: false, extra: look.extra, ...own });
+        const p = far.attributes.position, inner = world.radius + 40;
+        for (let i = 0; i < p.count; i++) if (Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))) < inner) p.setY(i, p.getY(i) - 40);
+        far.computeVertexNormals();
+        group.add(new THREE.Mesh(far, mat));
+        return { group, uniforms, update(dt, t) { uniforms.uTime.value = t; } };
+    }
     group.add(new THREE.Mesh(displaced(a, world, 0, 0, 700, 175, 0.35, sites, { lava: false, extra: look.extra, ...own }), mat));
     for (const isl of world.islands) {
         const size = isl.r * 2.75 * Math.max(isl.stretch, 1 / isl.stretch);

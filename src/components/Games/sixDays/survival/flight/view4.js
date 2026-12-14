@@ -1,11 +1,11 @@
-// Day 4 view: "Lights for seasons". One coast, seen under two lights.
+// Day 4 view: "Lights for seasons". One river plain, seen under two lights.
 //   The coal swamp (about 305 million years ago, near the equator): a warm,
 //   wet haze; forests of scale trees 30 m tall, giant horsetails along the
 //   channels, tree ferns, dark peat pools; griffinflies over the water and
 //   a giant millipede on the forest floor. Lightning starts a wildfire: a
 //   glowing ring of flame spreads out under a smoke pall, leaving charred
 //   snags and black ground behind it.
-//   The time jump: a burst of light, then the same coast about 50 million
+//   The time jump: a burst of light, then the same river plain about 50 million
 //   years later, carried close to the South Pole.
 //   The polar forest (about 255 million years ago): Glossopteris woods in
 //   autumn under a low golden sun. As the act goes on the sun sinks, the
