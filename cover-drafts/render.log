@@ -1,0 +1,20 @@
+Google Chrome 158.0.8127.88 
+== a-default {}
+wrote /home/runner/work/webworks3d/webworks3d/cover-drafts/a-default.webp (167 KB)
+== b-far {"dist":24}
+wrote /home/runner/work/webworks3d/webworks3d/cover-drafts/b-far.webp (151 KB)
+== c-far-right {"dist":24,"side":4.5}
+wrote /home/runner/work/webworks3d/webworks3d/cover-drafts/c-far-right.webp (148 KB)
+== d-later {"run":38}
+wrote /home/runner/work/webworks3d/webworks3d/cover-drafts/d-later.webp (155 KB)
+[36m
+  vite v2.9.15[39m[32m dev server running at:
+[39m
+  > Local: [36mhttp://localhost:[1m5199[22m/[39m
+  > Network: [2muse `--host` to expose[22m
+
+  [36mready in 189ms.[39m
+
+Browserslist: caniuse-lite is outdated. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
