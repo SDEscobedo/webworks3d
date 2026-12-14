@@ -63,7 +63,7 @@ export function hazeLook(sim) {
 
 // out = a blended k of the way to b (colours in linear space, so no hue
 // on the way that neither end has)
-function mixLook(out, a, b, k) {
+export function mixLook(out, a, b, k) {
     for (const key in a) {
         const x = a[key], y = b[key];
         if (x && x.isColor) (out[key] || (out[key] = new THREE.Color())).copy(x).lerp(y, k);

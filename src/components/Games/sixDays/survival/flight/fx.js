@@ -131,7 +131,7 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
     const bolts = [];
     const warnings = [];
     function lightning(e) {
-        const geo = boltGeometry(a, e.x, e.z, 95, e.y, Math.random);
+        const geo = boltGeometry(a, e.x, e.z, e.from ?? 95, e.y, Math.random);
         const m = new THREE.Mesh(geo, boltMat.clone());
         a.trackMaterial(m.material);
         m.frustumCulled = false;
@@ -140,14 +140,14 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
         spot.position.set(e.x, e.y + 1, e.z);
         group.add(spot);
         bolts.push({ m, spot, t: 0 });
-        shared.uFlash.value.set(e.x, 60, e.z, 4);
+        shared.uFlash.value.set(e.x, Math.min(60, e.from ?? 60), e.z, 4);
         shared.uFlashCol.value.copy(lin(0xc0ccff));
         const d = new THREE.Vector3(e.x - shared.cam.x, 70 - shared.cam.y, e.z - shared.cam.z).normalize();
         sky.uniforms.uFlash.value.set(d.x, d.y, d.z, 1.4);
     }
     function lightningWarn(e) {
         const s = addSprite(0xa8b8ff, 40, 0.6);
-        s.position.set(e.x, 80, e.z);
+        s.position.set(e.x, e.from ?? 80, e.z);
         group.add(s);
         warnings.push({ s, t: 0 });
     }

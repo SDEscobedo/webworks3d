@@ -1,6 +1,6 @@
 <template>
     <section aria-label="Field Journal" class="text-left">
-        <h3 class="text-sm font-semibold text-amber-100 tracking-wide">FIELD JOURNAL <span class="font-normal text-slate-400">&middot; Day 1</span></h3>
+        <h3 class="text-sm font-semibold text-amber-100 tracking-wide">FIELD JOURNAL <span class="font-normal text-slate-400">&middot; Day {{ day }}</span></h3>
         <div v-for="g in groups" :key="g.level" class="mt-1.5">
             <p class="text-[0.68rem] font-mono text-cyan-200/80">{{ g.label }} &middot; {{ g.items.length }} / {{ g.of }}</p>
             <p v-if="!g.items.length" class="text-xs text-slate-500">No entries yet.</p>
@@ -24,7 +24,8 @@
                 </li>
             </ul>
         </div>
-        <p class="mt-1.5 text-[0.62rem] text-slate-500">Scenes are stylized. Captions describe such life as it is known today; The Clearing shows the preprint's hypothesis.</p>
+        <p v-if="day === 2" class="mt-1.5 text-[0.62rem] text-slate-500">Scenes are stylized and time is compressed: the oxygen rise and the Huronian ice took hundreds of millions of years. Captions describe what is known today.</p>
+        <p v-else class="mt-1.5 text-[0.62rem] text-slate-500">Scenes are stylized. Captions describe such life as it is known today; The Clearing shows the preprint's hypothesis.</p>
     </section>
 </template>
 
@@ -35,6 +36,7 @@ export default {
         entries: { type: Array, default: () => [] },
         run: { type: Array, default: () => [] },
         compact: { type: Boolean, default: false },
+        day: { type: Number, default: 1 },
         // still to find this run: [{ id, level, title, hint, color }]
         hints: { type: Array, default: () => [] },
     },
@@ -47,6 +49,7 @@ export default {
         },
         groups() {
             const g = (level, label, of) => ({ level, label, of, items: this.merged.filter((e) => e.level === level).sort((a, b) => (a.time || 0) - (b.time || 0)) });
+            if (this.day === 2) return [g('day2a', 'The Tidal Flats', 10), g('day2b', 'The Blue Sky and the Ice', 6)];
             return [g('day1a', 'Dark Waters', 8), g('day1b', 'The Clearing', 13)];
         },
     },

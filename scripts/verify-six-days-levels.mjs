@@ -34,6 +34,9 @@ const craft = await load('flight/craft.js');
 const mission = await load('flight/mission.js');
 const D1A = await load('day1a.js');
 const D1 = await load('day1.js');
+const D2 = await load('day2.js');
+const D2B = await load('day2b.js');
+const ST = await load('flight/storms.js');
 const J = await load('journal.js');
 const SEEDS = Number(process.argv[2]) || 20;
 
@@ -51,8 +54,9 @@ ok('stars: survived, 0.85 = 3', core.starsFor(true, 0.85) === 3);
 const r1 = core.createRng(42), r2 = core.createRng(42);
 ok('rng deterministic', [0, 1, 2, 3, 4].every(() => r1() === r2()));
 ok('levels for days 1..6 in order, day 1 one level', LEVELS.map((l) => l.day).join() === '1,2,3,4,5,6' && LEVELS.every((l) => l.data && l.data.n === l.day));
-ok('day 1 and day 5 playable, the rest locked', LEVELS.filter((l) => l.playable).map((l) => l.id).join() === 'day1,day5');
-ok('next after day 1 is day 5', L.nextPlayable('day1')?.id === 'day5' && L.isUnlocked(L.levelById('day1'), {}));
+ok('days 1, 2 and 5 playable, the rest locked', LEVELS.filter((l) => l.playable).map((l) => l.id).join() === 'day1,day2,day5');
+ok('next after day 1 is day 2, then day 5', L.nextPlayable('day1')?.id === 'day2' && L.nextPlayable('day2')?.id === 'day5' && L.isUnlocked(L.levelById('day1'), {}));
+ok('day 2 is open without day 1 (for testing)', L.isUnlocked(L.levelById('day2'), {}));
 const mem = { s: {}, getItem(k) { return this.s[k] ?? null; }, setItem(k, v) { this.s[k] = v; } };
 L.recordOutcome('day1', { stars: 2, score: 900 }, mem);
 const rec = L.recordOutcome('day1', { stars: 1, score: 700 }, mem);
@@ -148,7 +152,7 @@ for (const lv of LEVELS.filter((l) => l.kind === 'flight')) {
         if (r.o.stars === 3) three++;
         disturbs += r.o.disturbs;
         times.push(r.o.time);
-        const want = 'explore>clearing>light>crisis>sun>portal>outcome';
+        const want = lv.phases;
         if (r.phases.join('>') !== want) ok(`${tag} seed ${s}: phases`, false, r.phases.join('>'));
         const idle = run(lv, s, IDLE_F);
         if (!idle.o.success && idle.o.stars === 0) idleLost++;
@@ -254,6 +258,55 @@ function litSim(seed) {
     ok('1-B: captions of the light part say hypothesis', r.sim.entries.filter((e) => e.level === 'day1b').every((e) => /hypothesis/.test(e.caption)));
     const sim = litSim(3);
     ok('1-B: the Sun is not a subject before the climb', sim.phase === 'light' && !sim.sites.some((s) => s.id === 'sun'));
+}
+
+// ---------- day 2: the expanse ----------
+{
+    const step = (sim, policy, s) => { for (let i = 0; i < s * 60 && sim.phase !== 'outcome'; i++) { sim.step(policy(sim), core.FIXED_DT); sim.drainEvents(); } };
+    const sim = D2.createDay2Sim(4);
+    ok('2: starts on the tidal flats, hazy sky, no ice gauge, no lamp needed', sim.phase === 'flats' && sim.blue === 0 && sim.ice == null && sim.lightNeeded === false);
+    ok('2: six flats subjects and three blooms, blooms hidden at first', sim.flatsSites.length === 6 && sim.blooms.length === 3 && sim.blooms.every((b) => b.hidden));
+    ok('2: flats sites sit in shallow water on a flat', sim.flatsSites.filter((s) => s.kind !== 'iron').every((s) => s.y > -2.5 && s.y < -0.7));
+    ok('2: the iron front sits where the water deepens', sim.flatsSites.filter((s) => s.kind === 'iron').every((s) => s.y < -7.5));
+    const blue = [];
+    const r = run(L.levelById('day2'), 4, (q) => { if (q.phase === 'oxidation') blue.push(q.blue); return D2.day2Bot(q); }, 900);
+    ok('2: the sky turns blue gradually in the oxidation', blue.length > 60 && blue[0] < 0.1 && blue.every((v, i) => i === 0 || v >= blue[i - 1]) && r.sim.blue === 1);
+    ok('2: storm cells were born and struck', r.counts.stormBorn > 0 && r.counts.lightning > 0);
+    ok('2: no bombardment on day 2', !r.counts.debrisWarn);
+    ok('2: three parts in the Field Journal', ['day2a', 'day2b'].every((lvl) => r.sim.entries.some((e) => e.level === lvl)) && r.sim.entries.some((e) => e.tag === 'the blue sky'));
+    ok('2: debated ideas are captioned as such', r.sim.entries.filter((e) => /^(bloom|glacier|refuge|ice-front)/.test(e.id)).every((e) => /debated|Stylized/i.test(e.caption)));
+    // the sky is a subject only up high, after the oxidation
+    const s2 = D2.createDay2Sim(5);
+    s2.startOxidation();
+    ok('2: no sky subject before the air changes', !s2.allSites.some((x) => x.set === 'sky'));
+    step(s2, IDLE_F, D2B.DAY2B.oxidationTime + 1);
+    ok('2: after the oxidation comes the climb', s2.phase === 'climb' && s2.ice === 0);
+    // thin air: less lift, and a stall when slow up high
+    s2.craft.y = 150; s2.craft.holdY = 150; s2.craft.speed = 4; s2.stallT = 0;
+    step(s2, () => ({ ...IDLE_F(), my: -1 }), 0.2);
+    ok('2: slow in thin air stalls', s2.stallT > 0);
+    // the freeze: the ice closes in toward the hotspot, sea ice is solid
+    s2.startFreeze();
+    ok('2: the freeze begins with the ice far out', s2.phase === 'freeze' && s2.iceR > 300);
+    ok('2: the ice radius shrinks to the refuge', D2B.iceRadius(0) === D2B.DAY2B.ice0 && D2B.iceRadius(60) < D2B.iceRadius(30) && D2B.iceRadius(400) === D2B.DAY2B.iceMin);
+    s2.freezeT = 150; s2.iceR = D2B.iceRadius(150);
+    const h = s2.hotspot, a = 0.7, R = h.r + 200;
+    ok('2: frozen sea is solid ground', s2.iceAt(h.x + Math.cos(a) * R, h.z + Math.sin(a) * R) && s2.world.height(h.x + Math.cos(a) * R, h.z + Math.sin(a) * R) >= 0.4);
+    // icing builds in the cold and thaws in a steam vent
+    const v = s2.plumes.find((p) => p.warm);
+    s2.ice = 0.8; s2.craft.x = v.x; s2.craft.z = v.z; s2.craft.y = v.y + 8; s2.craft.holdY = s2.craft.y;
+    step(s2, () => ({ ...IDLE_F(), my: -1 }), 3);
+    ok('2: a steam vent thaws the ice', s2.ice < 0.2, s2.ice.toFixed(2));
+    // storms: a cell grows, matures and decays; its rain shadow dims the light
+    const st = ST.createStorms(core.createRng(3), 0);
+    const fake = { craft: { x: 0, y: 20, z: 0, px: 0, py: 0, pz: 0, speed: 10, yaw: 0 }, strikes: [], dead: null, emit() {}, t: 0, world: { radius: 300 } };
+    ST.spawnCell(st, fake, { x: 0, z: 0 });
+    const cell = st.cells[0];
+    ok('2: storm cells start building', cell && ST.stageOf(cell) === 'build');
+    ok('2: a mature cell shades the ground under it', (cell.t = cell.matureEnd - 1, ST.shadowAt(st, cell.x, cell.z) > 0.5));
+    // idle: the time window closes on the flats
+    const idle = run(L.levelById('day2'), 6, IDLE_F, 900);
+    ok('2: an idle player runs out of time on the flats', !idle.o.success && idle.o.why === 'time' && idle.phases.join('>') === 'flats>outcome');
 }
 
 // 3D flight: pitch climbs and dives; altitude changes clearly with each input

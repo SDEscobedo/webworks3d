@@ -47,14 +47,14 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
     // ---------- world ----------
     const sky = createSky(a, look);
     scene.add(sky.mesh);
-    const terrain = createTerrain(a, world, { sites: allSites.map((s) => ({ ...s, halo: s.where === 'shelf' ? lin(s.kind === 'chimney' ? 0x8a6a4a : 0x6a5a3a) : null })), rockNormal, shared, look });
+    const terrain = createTerrain(a, world, { sites: allSites.map((s) => ({ ...s, halo: s.where === 'shelf' ? lin(s.kind === 'chimney' ? 0x8a6a4a : 0x6a5a3a) : null })), rockNormal, shared, look, ext: extra.terrain });
     scene.add(terrain.group);
-    const ocean = createOcean(a, { heightTex, normalTex: waterNormal, shared, look });
+    const ocean = createOcean(a, { heightTex, normalTex: waterNormal, shared, look, ext: extra.ocean });
     scene.add(ocean.group);
     // life
     const lives = new Map();
     const sources = [];
-    const vents = allSites.filter((s) => s.set !== 'colony').slice(0, MAX_VENTS);
+    const vents = extra.noVents ? [] : allSites.filter((s) => s.set !== 'colony').slice(0, MAX_VENTS);
     allSites.forEach((s) => {
         const l = createLife(a, s, shared);
         scene.add(l.group);
@@ -342,7 +342,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
                 const active = sim.sites.includes(b.s);
                 const want = (active ? 1 : 0) * (rec && rec.stars >= 2 ? 0.25 : 1) * Math.min(1, Math.max(0, (d - 30) / 50)) * (look.beacon ?? 1);
                 b.m.uniforms.uK.value += (want - b.m.uniforms.uK.value) * Math.min(1, dt * 3);
-                b.mesh.visible = b.m.uniforms.uK.value > 0.01 && !b.s.gone;
+                b.mesh.visible = b.m.uniforms.uK.value > 0.01 && !b.s.gone && !b.s.hidden && !b.s.iced;
             }
             scene.background.copy(scene.fog.color);
             sky.mesh.visible = !under;
@@ -377,6 +377,7 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
             const tut = sim.tutorial && sim.tutorial.site;
             const alwaysMark = typeof extra.alwaysMark === 'function' ? extra.alwaysMark() : extra.alwaysMark;
             for (const s of sim.sites) {
+                if (s.hidden || s.iced) continue;
                 const scanned = sim.scanT > 0 && !sim.entry(s.id);
                 if (!(s.reveal > 0) && !scanned && s !== tut && !(s.found && alwaysMark)) continue;
                 const rec = sim.entry(s.id) || sim.entry(s.id + ':fate');
