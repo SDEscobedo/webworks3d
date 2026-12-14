@@ -24,10 +24,10 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
             varying vec2 vUv; uniform float uK, uT;
             void main() {
                 float d = length(vUv - 0.5) * 2.0;
-                float ring = exp(-pow((d - 0.94) * 22.0, 2.0));
-                float inner = exp(-pow((d - (1.0 - uK) * 0.94) * 18.0, 2.0));
+                float ring = exp(-(((d - 0.94) * 22.0) * ((d - 0.94) * 22.0)));
+                float inner = exp(-(((d - (1.0 - uK) * 0.94) * 18.0) * ((d - (1.0 - uK) * 0.94) * 18.0)));
                 float fill = (1.0 - smoothstep(0.0, 1.0, d)) * 0.25 * uK;
-                float tick = step(0.5, fract(atan(vUv.y - 0.5, vUv.x - 0.5) * 3.8197 + uT * 0.5)) * exp(-pow((d - 0.94) * 10.0, 2.0)) * 0.5;
+                float tick = step(0.5, fract(atan(vUv.y - 0.5, vUv.x - 0.5) * 3.8197 + uT * 0.5)) * exp(-(((d - 0.94) * 10.0) * ((d - 0.94) * 10.0))) * 0.5;
                 float a = (ring + inner * 0.9 + fill + tick) * (0.6 + 0.4 * sin(uT * (8.0 + uK * 20.0)));
                 gl_FragColor = vec4(vec3(1.0, 0.35, 0.08) * a * 1.6, 1.0);
             }`,
@@ -82,7 +82,7 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
             varying vec2 vUv; uniform float uK;
             void main() {
                 float d = length(vUv - 0.5) * 2.0;
-                float a = exp(-pow((d - 0.96) * 30.0, 2.0)) + exp(-pow((d - 0.9) * 9.0, 2.0)) * 0.35;
+                float a = exp(-(((d - 0.96) * 30.0) * ((d - 0.96) * 30.0))) + exp(-(((d - 0.9) * 9.0) * ((d - 0.9) * 9.0))) * 0.35;
                 gl_FragColor = vec4(vec3(0.75, 0.85, 1.0) * a * uK, 1.0);
             }`,
     }));

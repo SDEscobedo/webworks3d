@@ -304,7 +304,8 @@ export function createDay3View(a, scene, camera, sim, renderer, quality) {
                 },
                 prepare(dt) {
                     if (sim.era !== era) setEra(sim.era);
-                    dir.update(dt);
+                    // the haze is set fresh each frame from the act's own look (the tint below must not build up)
+                    if (!dir.update(dt)) { const L = LOOKS[sim.phase] || LOOKS[`era${sim.era}`]; look.fogColor.copy(L.fogColor); }
                     // in the dead water's reach, the light is dimmer and greener low over the sea
                     if (sim.phase === 'kellwasser' && sim.deadAt(sim.craft.x, sim.craft.z)) look.fogColor.lerp(new THREE.Color(0x9a9a80), 0.15);
                 },

@@ -12,6 +12,7 @@ import { DAYS } from '../timeline.js';
 import { createDay1Sim, day1Bot } from './day1.js';
 import { createDay2Sim, day2Bot } from './day2.js';
 import { createDay3Sim, day3Bot } from './day3.js';
+import { createDay4Sim, day4Bot } from './day4.js';
 import { createDay5Sim, day5Bot } from './day5.js';
 
 const LEVELS = [
@@ -45,7 +46,19 @@ const LEVELS = [
         },
         globeT: 2.3e9,
     },
-    { id: 'day4', day: 4, title: 'Lights for seasons', playable: false, globeT: 355e6 },
+    {
+        id: 'day4', day: 4, title: 'Lights for seasons', playable: true, kind: 'flight',
+        createSim: createDay4Sim, bot: day4Bot, view: 'day4',
+        mission: 'Photograph the coal swamp ahead of a wildfire, jump through time to a forest near the South Pole as the polar night falls, then reach the last forest before the great dying',
+        missionShort: 'Coal swamp fire, polar night, the great dying',
+        phases: 'swamp>jump>polar>dying>portal>outcome',
+        controls: { climbHold: true }, // the searchlight is needed in the polar night
+        ui: {
+            journal: { groups: [{ level: 'day4a', label: 'The Coal Swamp', of: 7 }, { level: 'day4b', label: 'The Polar Forest', of: 10 }], note: 'Two eras of one coast: about 305 and about 255 million years ago. Entries marked debated are open questions in the science.' },
+            stars: ['For 2 stars: 11 or more journal entries with a mean of 2 stars.', 'For 3 stars: 13 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.'],
+        },
+        globeT: 305e6,
+    },
     {
         id: 'day5', day: 5, title: 'Swarms in the waters, flying creatures', playable: true,
         createSim: createDay5Sim, bot: day5Bot, view: 'day5',

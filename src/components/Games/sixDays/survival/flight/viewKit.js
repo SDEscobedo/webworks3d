@@ -522,7 +522,7 @@ export function createRivers(a, world, shared, { clear = 0x3a6a78, mud = 0x7a5a3
                 vec3 w = mix(uClear, uMud, clamp(uMudK + vSurge, 0.0, 1.0));
                 float white = streak * (0.12 + vSlope * 0.9) + smoothstep(0.2, 1.0, vSlope) * 0.6;
                 float on = (abs(vRid - uFloodR) < 0.5 && uFlood > 0.0) ? 1.0 : 0.0;
-                float front = on * exp(-pow((vRt - uFlood) * 90.0, 2.0)) * (0.6 + 0.4 * vn(vec2(vSide * 5.0, uTime * 3.0)));
+                float front = on * exp(-(((vRt - uFlood) * 90.0) * ((vRt - uFlood) * 90.0))) * (0.6 + 0.4 * vn(vec2(vSide * 5.0, uTime * 3.0)));
                 diffuseColor.rgb = mix(w, vec3(0.92, 0.9, 0.84), clamp(white + front, 0.0, 1.0));
                 diffuseColor.a *= mix(0.88, 1.0, max(vSurge, clamp(white, 0.0, 1.0)));`);
     };
@@ -637,7 +637,8 @@ export function landOcean() {
             float edge = uDeadR + (fbm3(vPos.xz * 0.03 + uTime * 0.01) - 0.5) * 30.0;
             float dk = 1.0 - smoothstep(edge - 18.0, edge + 4.0, md);
             body = mix(body, uDeadC * (0.7 + 0.3 * fbm3(vPos.xz * 0.11)), dk * 0.9);
-            body += vec3(0.25, 0.08, 0.3) * exp(-pow((md - edge) / 3.0, 2.0)) * 0.35;
+            float eq = (md - edge) / 3.0;
+            body += vec3(0.25, 0.08, 0.3) * exp(-eq * eq) * 0.35;
         }
     }`;
     return {

@@ -46,7 +46,7 @@ export function createDaySim(seed, cfg) {
         lightning: (s) => (cfg.lightning ? cfg.lightning(s) : null),
         ceiling: (s) => (cfg.ceiling ? cfg.ceiling(s) : 140),
         get safeAlt() { return cfg.safeAlt ? cfg.safeAlt(sim) : 0; },
-        needsLamp: false,
+        needsLamp: !!cfg.needsLamp,
         timeLimit: () => timeLimit(),
         ambient: (s, site) => (cfg.ambient ? cfg.ambient(s, site) : 1),
         searchPitch: (s) => (cfg.searchPitch ? cfg.searchPitch(s) : undefined),
@@ -252,6 +252,7 @@ export function dayBot(sim, hook) {
     const b = sim._bot || (sim._bot = {});
     if (sim.dead) return OUT;
     if (b.phase !== sim.phase) { Object.keys(b).forEach((k) => delete b[k]); b.phase = sim.phase; }
+    if (b.target && (b.target.gone || b.target.hidden)) { b.target = null; b.spot = null; b.spotAt = null; b.tries = 0; }
     if (hook) { const h = hook(sim, b); if (h) return h; }
     if (sim.portal) {
         const p = sim.portal;

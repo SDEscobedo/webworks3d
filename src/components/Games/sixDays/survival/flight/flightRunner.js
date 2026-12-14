@@ -13,9 +13,10 @@ import { evaluateShot, viewOf, CRAFT } from './craft.js';
 import { createDay1View } from './view1.js';
 import { createDay2View } from './view2.js';
 import { createDay3View } from './view3.js';
+import { createDay4View } from './view4.js';
 import { cellStrength } from './storms.js';
 
-const VIEWS = { day1: createDay1View, day2: createDay2View, day3: createDay3View };
+const VIEWS = { day1: createDay1View, day2: createDay2View, day3: createDay3View, day4: createDay4View };
 const HUD_INTERVAL = 0.08;
 // keys -> [turn, pitch]; throttle is a lever (R/F, mouse wheel)
 const AXES = {
@@ -37,6 +38,7 @@ const SOUND_FOR = {
     stall: 'warn', iceWarn: 'warn', gustWarn: 'warn', blooms: 'shelter', glacier: 'shelter', refuge: 'shelter', iced: 'sink',
     // days 3 to 6
     floodWarn: 'warn', flooded: 'sink', anoxia: 'warn', deadWater: 'warn', reefDead: 'sink',
+    fireWarn: 'warn', fire: 'burn', burnt: 'burn', charcoal: 'shelter', aurora: 'shelter', traps: 'warn', dieback: 'warn', forestDead: 'sink',
 };
 
 export function createFlightRunner(container, level, { sound, seed = (Date.now() % 100000) + 1, onHud = () => {}, onOutcome = () => {}, onPhoto = () => {} } = {}) {
