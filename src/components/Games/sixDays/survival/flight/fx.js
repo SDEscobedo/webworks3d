@@ -232,7 +232,7 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
         const halo = addSprite(0x7ff6ff, 40, 1);
         g.add(ring, ring2, disc, beam, light, halo);
         group.add(g);
-        portal = { g, ring, ring2, disc, discM, beam, t: 0 };
+        portal = { g, ring, ring2, disc, discM, beam, t: 0, src: p };
     }
 
     // ---------- disturbance and splashes ----------
@@ -284,7 +284,11 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
                 case 'lightningWarn': lightningWarn(e); break;
                 case 'disturb': puff(e); break;
                 case 'splash': splash(e); break;
-                case 'phase': if (sim.portal && !portal) makePortal(sim.portal); break;
+                case 'phase':
+                    // a day may open more than one portal (a time jump, then the last)
+                    if (sim.portal && portal && portal.src !== sim.portal) { group.remove(portal.g); portal = null; }
+                    if (sim.portal && !portal) makePortal(sim.portal);
+                    break;
                 default: break;
             }
         },
@@ -360,7 +364,8 @@ export function createFx(a, scene, { smoke, glow, dot, shared, ocean, sky, world
                 b.g.material.opacity = k * (0.6 + 0.4 * Math.sin(t * 5));
                 b.m.visible = b.g.visible = k > 0.01;
             }
-            // portal
+            // portal (gone once flown through, on days with a time jump)
+            if (portal && !sim.portal && sim.jumpT != null && sim.phase !== 'outcome') { group.remove(portal.g); portal = null; }
             if (portal) {
                 portal.t += dt;
                 const open = Math.min(1, portal.t / 1.5);

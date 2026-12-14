@@ -55,7 +55,8 @@ export function createFlightView(a, scene, camera, sim, renderer, look, quality,
     const lives = new Map();
     const sources = [];
     const vents = extra.noVents ? [] : allSites.filter((s) => s.set !== 'colony').slice(0, MAX_VENTS);
-    allSites.forEach((s) => {
+    // days 3 to 6 draw their own life (extra.ownLife)
+    if (!extra.ownLife) allSites.forEach((s) => {
         const l = createLife(a, s, shared);
         scene.add(l.group);
         lives.set(s.id, l);

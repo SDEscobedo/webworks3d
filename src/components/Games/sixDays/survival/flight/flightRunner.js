@@ -12,9 +12,10 @@ import { createAssets } from '../../assets.js';
 import { evaluateShot, viewOf, CRAFT } from './craft.js';
 import { createDay1View } from './view1.js';
 import { createDay2View } from './view2.js';
+import { createDay3View } from './view3.js';
 import { cellStrength } from './storms.js';
 
-const VIEWS = { day1: createDay1View, day2: createDay2View };
+const VIEWS = { day1: createDay1View, day2: createDay2View, day3: createDay3View };
 const HUD_INTERVAL = 0.08;
 // keys -> [turn, pitch]; throttle is a lever (R/F, mouse wheel)
 const AXES = {
@@ -34,6 +35,8 @@ const SOUND_FOR = {
     overheat: 'warn', gust: 'updraft', plume: 'burn', win: 'win', lose: 'lose', sunPhoto: 'shelter',
     destroyed: 'explode', respawn: 'portal', high: 'warn', tutorial: 'click',
     stall: 'warn', iceWarn: 'warn', gustWarn: 'warn', blooms: 'shelter', glacier: 'shelter', refuge: 'shelter', iced: 'sink',
+    // days 3 to 6
+    floodWarn: 'warn', flooded: 'sink', anoxia: 'warn', deadWater: 'warn', reefDead: 'sink',
 };
 
 export function createFlightRunner(container, level, { sound, seed = (Date.now() % 100000) + 1, onHud = () => {}, onOutcome = () => {}, onPhoto = () => {} } = {}) {
@@ -226,6 +229,7 @@ export function createFlightRunner(container, level, { sound, seed = (Date.now()
             gust: sim.gust && !sim.gust.on ? 1 : 0,
             climbHold: controls.climbHold ? climbHold : null,
             ...day2Hud(),
+            extra: sim.hudExtra ? sim.hudExtra() : null,
             paused,
         });
     }

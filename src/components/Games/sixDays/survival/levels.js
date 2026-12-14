@@ -11,6 +11,7 @@
 import { DAYS } from '../timeline.js';
 import { createDay1Sim, day1Bot } from './day1.js';
 import { createDay2Sim, day2Bot } from './day2.js';
+import { createDay3Sim, day3Bot } from './day3.js';
 import { createDay5Sim, day5Bot } from './day5.js';
 
 const LEVELS = [
@@ -31,7 +32,19 @@ const LEVELS = [
         controls: { lamp: false, climbHold: true }, // no lamp in daylight; the Climb button takes its place
         globeT: 3.8e9,
     },
-    { id: 'day3', day: 3, title: 'Dry land and seed', playable: false, globeT: 2.3e9 },
+    {
+        id: 'day3', day: 3, title: 'Dry land and seed', playable: true, kind: 'flight',
+        createSim: createDay3Sim, bot: day3Bot, view: 'day3',
+        mission: 'Photograph the bare new land ahead of a flash flood, jump through time to the first forests, then reach the last living reef as the sea loses its oxygen',
+        missionShort: 'Bare land, the first forests, dead water',
+        phases: 'land>jump>forest>kellwasser>portal>outcome',
+        controls: { lamp: false, climbHold: true },
+        ui: {
+            journal: { groups: [{ level: 'day3a', label: 'The New Land', of: 6 }, { level: 'day3b', label: 'The First Forests', of: 10 }], note: 'Two eras of one coast: about 2.2 billion and about 380 million years ago. Entries marked debated are open questions in the science.' },
+            stars: ['For 2 stars: 11 or more journal entries with a mean of 2 stars.', 'For 3 stars: 13 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.'],
+        },
+        globeT: 2.3e9,
+    },
     { id: 'day4', day: 4, title: 'Lights for seasons', playable: false, globeT: 355e6 },
     {
         id: 'day5', day: 5, title: 'Swarms in the waters, flying creatures', playable: true,

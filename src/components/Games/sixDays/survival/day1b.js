@@ -4,7 +4,7 @@
 // reaches the surface of the waters; the adaptation crisis of near-surface
 // life follows; then the climb through the breaking clouds to the Sun.
 
-const HYP = 'Scene for the preprint\'s hypothesis; stylized.';
+const HYP = 'Scene for a hypothesis; stylized.';
 export const COLONIES_1B = [
     { id: 'c-emerald', title: 'Emerald shallows mat', color: '#3ee88a', color2: '#e8ff7a' },
     { id: 'c-rust', title: 'Rust-red film', color: '#ff6a3d', color2: '#ffd36b' },
