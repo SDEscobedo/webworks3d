@@ -196,7 +196,7 @@ const COMPOSE = {
         // closing on the bait ball as Rhamphorhynchus dive on it and
         // ichthyosaurs circle below, a pale limestone island beyond.
         // SIX_DAYS_COVER (JSON) overrides any of P while composing.
-        const P = { seed: 3, run: 20, dist: 15, alt: 6, side: 4.5, back: 9, up: 2.4, ahead: 22, fov: 46, frames: 8, bright: 1.05,
+        const P = { seed: 3, run: 20, dist: 15, alt: 6, side: -4.5, back: 9, up: 2.4, ahead: 22, fov: 46, frames: 8, bright: 1.05,
             ...JSON.parse(process.env.SIX_DAYS_COVER || '{}') };
         await send('Page.navigate', { url: `${BASE}/g/SixDays` });
         await sleep(2500);
@@ -216,7 +216,9 @@ const COMPOSE = {
             if (sim.phase !== 'lagoon') throw new Error('day 5 did not open on the lagoon: ' + sim.phase);
             d.setBot(false);
             d.advance(P.run);
-            r.pause();
+            // stop the level's own frame loop, or its chase camera moves the
+            // view away from the composed one before the screenshot
+            r.hide();
             // the craft on the far side of the bait ball from the nearest
             // island, heading for the ball, so the island stands behind it
             const ball = sim.allSites.find((q) => q.id === 'baitball');

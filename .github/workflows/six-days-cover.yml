@@ -34,9 +34,9 @@ jobs:
             SIX_DAYS_COVER="$2" COVER_OUT="cover-drafts/$1.webp" node scripts/render-game-cover.mjs http://localhost:5199 six-days >> cover-drafts/render.log 2>&1 || echo "FAILED $1" >> cover-drafts/render.log
           }
           render a-default '{}'
-          render b-left '{"side":-4.5}'
-          render c-high '{"up":6,"back":12,"ahead":28,"alt":9}'
-          render d-seed11 '{"seed":11}'
+          render b-right '{"side":4.5}'
+          render c-close '{"dist":11,"back":7,"up":1.8,"fov":52}'
+          render d-high '{"up":5,"back":11,"ahead":26,"alt":8}'
           cp cover-drafts/a-default.webp public/games/six-days-cover.webp 2>/dev/null || true
           tail -n 40 /tmp/vite.log >> cover-drafts/render.log
       - name: Commit the renders
