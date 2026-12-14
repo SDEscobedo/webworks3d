@@ -196,7 +196,7 @@ const COMPOSE = {
         // closing on the bait ball as Rhamphorhynchus dive on it and
         // ichthyosaurs circle below, a pale limestone island beyond.
         // SIX_DAYS_COVER (JSON) overrides any of P while composing.
-        const P = { seed: 3, run: 20, dist: 15, alt: 6, side: -4.5, back: 9, up: 2.4, ahead: 22, fov: 46, frames: 8, bright: 1.05,
+        const P = { seed: 3, run: 20, dist: 15, alt: 8, side: -4.5, back: 11, up: 5, ahead: 26, fov: 46, frames: 8, bright: 1,
             ...JSON.parse(process.env.SIX_DAYS_COVER || '{}') };
         await send('Page.navigate', { url: `${BASE}/g/SixDays` });
         await sleep(2500);
