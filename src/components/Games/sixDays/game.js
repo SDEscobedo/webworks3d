@@ -1,18 +1,18 @@
 // Six Days: scene, time playback and teardown.
 // createGame(container, onHud) mounts a WebGL canvas into `container` (the
 // page sizes it) and shows the globe at a point on the timeline. The page
-// drives the time with setU(u) (u = 0 at 4.5 Ga, 1 today; see timeline.js)
+// drives the time with setU(u) (u = 0 at 4.5 Ga, 1 at the end of day 6, 11.7 ka; see timeline.js)
 // and receives HUD updates through onHud. Call dispose() when leaving.
 // opts.sound: a shared sound (sound.js) owned by the page; without it the
 // globe makes and disposes its own.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { stateAt, tOf, uOf, extinctionCue, dayAt, epochAt, EXTINCTIONS, DAYS, formatAgo, clamp01 } from './timeline.js';
+import { stateAt, tOf, uOf, extinctionCue, dayAt, epochAt, EXTINCTIONS, DAYS, formatAgo, clamp01, T_END } from './timeline.js';
 import { createAssets, createGlobe } from './assets.js';
 import { createStarSphere } from '../swarmHarvest/assets.js';
 import { createSound } from './sound.js';
 
-const PLAY_SECONDS = 80; // a full 4.5 Ga -> today sweep
+const PLAY_SECONDS = 80; // a full 4.5 Ga -> 11.7 ka sweep
 const SPIN = 0.07; // rad/s of the globe's stylized turn
 const FOV = 38;
 const FIT_RADIUS = 1.32; // globe + atmosphere, with a margin
@@ -103,7 +103,9 @@ export function createGame(container, onHud, opts = {}) {
             u: s.u,
             T,
             ago: formatAgo(T),
-            epoch: epochAt(T),
+            // the axis ends at the end of the last glacial period: show that
+            // epoch there, not the Holocene that starts at the same moment
+            epoch: epochAt(s.u >= 1 ? T_END + 1 : T),
             day: dayAt(T),
             cue: cue.index,
             cueStrength: cue.strength,
