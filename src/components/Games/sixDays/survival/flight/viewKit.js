@@ -48,7 +48,9 @@ export function xf(g, { p = [0, 0, 0], r = [0, 0, 0], s = 1 } = {}) {
     return g;
 }
 export function merge(list) {
-    const parts = list.filter(Boolean);
+    // every part gets the full attribute set first, so a plain three.js
+    // geometry (a ring, a plane) can be merged with the built parts
+    const parts = list.filter(Boolean).map((g) => prep(g));
     let n = 0;
     for (const g of parts) n += g.attributes.position.count;
     const out = new THREE.BufferGeometry();
