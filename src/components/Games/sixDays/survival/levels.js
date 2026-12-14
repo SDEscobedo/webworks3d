@@ -6,8 +6,7 @@
 // module and view, then fill in its entry here.
 // A day may hold several levels (part 'A', 'B', ...); a later part unlocks
 // when the one named in `requires` has been completed. kind 'flight' levels
-// are craft missions (FlightPlay.vue, lazy-loaded views in flight/);
-// the others are the creature levels (LevelPlay.vue).
+// are craft missions (FlightPlay.vue, lazy-loaded views in flight/).
 import { DAYS } from '../timeline.js';
 import { createDay1Sim, day1Bot } from './day1.js';
 import { createDay2Sim, day2Bot } from './day2.js';
@@ -60,12 +59,17 @@ const LEVELS = [
         globeT: 305e6,
     },
     {
-        id: 'day5', day: 5, title: 'Swarms in the waters, flying creatures', playable: true,
+        id: 'day5', day: 5, title: 'Swarms in the waters, flying creatures', playable: true, kind: 'flight',
         createSim: createDay5Sim, bot: day5Bot, view: 'day5',
-        flourishLabel: 'Hunt the swarms', crisisLabel: 'The asteroid (K–Pg)',
-        globeT: 120e6,
-        controls: { move: 'Swim / fly', action: 'Dash bite', airAction: 'Hold: dive', crisisAction: 'Hold: land' },
-        threatEdge: 'bottom', // the burning front comes from behind the camera
+        mission: 'Photograph a Jurassic hunt at a bait ball before it is eaten, jump through time to the last dinosaurs, then find the survivors as the asteroid\'s debris falls',
+        missionShort: 'Jurassic seas, the last dinosaurs, the impact',
+        phases: 'lagoon>jump>cretaceous>impact>portal>outcome',
+        controls: { lamp: false, climbHold: true },
+        ui: {
+            journal: { groups: [{ level: 'day5a', label: 'The Jurassic Seas', of: 9 }, { level: 'day5b', label: 'The End of the Cretaceous', of: 11 }], note: 'Two eras of one coast: about 150 and about 68 to 66 million years ago. Entries marked debated are open questions in the science.' },
+            stars: ['For 2 stars: 12 or more journal entries with a mean of 2 stars.', 'For 3 stars: 14 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.'],
+        },
+        globeT: 150e6,
     },
     { id: 'day6', day: 6, title: 'The land fauna', playable: false, globeT: 60e6 },
 ].map((l) => ({ ...l, data: DAYS[l.day - 1] }));

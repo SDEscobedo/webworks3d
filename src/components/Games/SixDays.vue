@@ -60,10 +60,6 @@
                     <p v-if="!unlocked(intro)" class="mt-1 text-amber-300">Complete 1-A first to open this part.</p>
                     <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: up = climb, down = dive, sideways = turn. Buttons: Fast / Slow, camera (hold to frame, release to shoot), boost, sonar' + (introClimb ? ', climb (a steady climb until you push down).' : introLamp ? ', lamp.' : '.') : 'Mouse: the craft flies toward the pointer; hold the button to frame, release to shoot. Keys: W/S nose up/down, A/D turn, R/F or wheel throttle, Space camera, Shift boost, C sonar' + (introClimb ? ', V climb hold' : introLamp ? ', L lamp' : '') + ', G mouse flight on/off, Esc pause.' }}</span>
                 </template>
-                <p v-else-if="intro.playable" class="mt-2 text-cyan-100">
-                    <strong class="text-emerald-300">{{ intro.flourishLabel }}</strong> while conditions are good, then survive <strong class="text-red-300">{{ intro.crisisLabel }}</strong>.
-                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: move. Button: act.' : 'WASD / arrows or hold the mouse: move. Space: act. Esc: pause.' }}</span>
-                </p>
                 <p v-else class="mt-2 text-slate-300">This day's level is coming in a later update.</p>
                 <p class="mt-1.5 text-amber-200/90">A game inspired by the six days; scenes are stylized.</p>
                 <div class="mt-3 flex items-center gap-2">
@@ -168,9 +164,7 @@
         </div>
 
         <!-- a level being played -->
-        <flight-play v-if="playing && playing.kind === 'flight'" :key="'f' + playKey" :level="playing" :sound="sound" :muted="muted"
-            @exit="exitLevel" @retry="playKey++" @next="nextLevel" @toggle-mute="toggleMute" />
-        <level-play v-else-if="playing" :key="playKey" :level="playing" :sound="sound" :muted="muted"
+        <flight-play v-if="playing" :key="'f' + playKey" :level="playing" :sound="sound" :muted="muted"
             @exit="exitLevel" @retry="playKey++" @next="nextLevel" @toggle-mute="toggleMute" />
     </div>
 </template>
@@ -179,7 +173,6 @@
 import { markRaw } from 'vue';
 import { createGame } from './sixDays/game.js';
 import { createSound } from './sixDays/sound.js';
-import LevelPlay from './sixDays/LevelPlay.vue';
 import FlightPlay from './sixDays/FlightPlay.vue';
 import LEVELS, { levelById, loadProgress, levelsOfDay, isUnlocked } from './sixDays/survival/levels.js';
 import { EPOCHS, EXTINCTIONS, DAYS, PREPRINT, TICKS, daySpans, uOf, formatShort } from './sixDays/timeline.js';
@@ -188,7 +181,7 @@ const MINOR_TICKS = new Set([4e9, 2e9, 500e6, 200e6, 50e6, 20e6]);
 
 export default {
     name: "SixDays",
-    components: { LevelPlay, FlightPlay },
+    components: { FlightPlay },
     data() {
         return {
             mode: 'map', // 'map': the levels; 'explore': the free timeline

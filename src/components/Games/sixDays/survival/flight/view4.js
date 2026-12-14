@@ -366,7 +366,7 @@ function createAurora(a, s) {
                 float rays = 0.35 + 0.65 * fbm(vec2(vUv.x * 40.0 + uTime * 0.3, uTime * 0.05));
                 rays *= 0.6 + 0.4 * sin(vUv.x * 140.0 + uTime * 1.3 + fbm(vec2(vUv.x * 9.0, uTime * 0.1)) * 6.0);
                 float base = smoothstep(0.0, 0.07, vUv.y) * pow(1.0 - vUv.y, 1.6);
-                float ends = smoothstep(0.0, 0.15, vUv.x) * smoothstep(1.0, 0.85, vUv.x);
+                float ends = smoothstep(0.0, 0.15, vUv.x) * (1.0 - smoothstep(0.85, 1.0, vUv.x));
                 vec3 col = mix(vec3(0.15, 1.0, 0.45), vec3(0.65, 0.25, 0.75), smoothstep(0.35, 0.9, vUv.y));
                 gl_FragColor = vec4(col * rays * base * ends * uK * 1.6, 1.0);
             }`,
