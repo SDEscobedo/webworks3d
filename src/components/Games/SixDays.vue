@@ -58,13 +58,13 @@
                         You pilot a time-travel craft to this day's Earth and fill the Field Journal. One rule: <strong class="text-amber-200">observe, don't change history</strong>; disturbing life costs points.
                     </p>
                     <p v-if="!unlocked(intro)" class="mt-1 text-amber-300">Complete 1-A first to open this part.</p>
-                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: up = climb, down = dive, sideways = turn. Buttons: Fast / Slow, camera (hold to frame, release to shoot), boost, sonar, lamp.' : 'Mouse: the craft flies toward the pointer; hold the button to frame, release to shoot. Keys: W/S nose up/down, A/D turn, R/F or wheel throttle, Space camera, Shift boost, C sonar, L lamp, G mouse flight on/off, Esc pause.' }}</span>
+                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: up = climb, down = dive, sideways = turn. Buttons: Fast / Slow, camera (hold to frame, release to shoot), boost, sonar, ' + (intro.day === 2 ? 'climb (a steady climb until you push down).' : 'lamp.') : 'Mouse: the craft flies toward the pointer; hold the button to frame, release to shoot. Keys: W/S nose up/down, A/D turn, R/F or wheel throttle, Space camera, Shift boost, C sonar, ' + (intro.day === 2 ? 'V climb hold' : 'L lamp') + ', G mouse flight on/off, Esc pause.' }}</span>
                 </template>
                 <p v-else-if="intro.playable" class="mt-2 text-cyan-100">
                     <strong class="text-emerald-300">{{ intro.flourishLabel }}</strong> while conditions are good, then survive <strong class="text-red-300">{{ intro.crisisLabel }}</strong>.
                     <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: move. Button: act.' : 'WASD / arrows or hold the mouse: move. Space: act. Esc: pause.' }}</span>
                 </p>
-                <p v-else class="mt-2 text-slate-300">This day's level is coming in a later update. Days 1 and 5 are playable now.</p>
+                <p v-else class="mt-2 text-slate-300">This day's level is coming in a later update. Days 1, 2 and 5 are playable now.</p>
                 <p class="mt-1.5 text-amber-200/90">A game inspired by the six days; scenes are stylized.</p>
                 <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                     <a :href="preprint.url" target="_blank" rel="noopener" class="rounded border border-cyan-300/60 px-2 py-0.5 text-cyan-200 hover:bg-cyan-900/50">Read the preprint &#8599;</a>

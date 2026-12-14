@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, lin, fogShader } from './gfx.js';
 
-const LIGHTING = /* glsl */ `
+export const LIGHTING = /* glsl */ `
 uniform vec4 uLamp; uniform vec3 uLampDir; uniform vec3 uWaterCol; uniform float uAmbK; uniform vec3 uSunDirL; uniform float uSunL;
 vec3 lightUp(vec3 base, vec3 p, vec3 n, float emiss) {
     vec3 c = base * (uAmbK + uSunL * max(dot(n, normalize(uSunDirL)), 0.0));
@@ -24,12 +24,12 @@ vec3 lightUp(vec3 base, vec3 p, vec3 n, float emiss) {
 }
 `;
 
-function sharedU(shared, look) {
+export function sharedU(shared, look) {
     return { uLamp: shared.uLamp, uLampDir: shared.uLampDir, uWaterCol: shared.uWaterCol, uAmbK: shared.uAmbK, uSunDirL: shared.uSunDirL, uSunL: shared.uSunL, uTime: shared.uTime };
 }
 
 // ---------- a microbial mat ----------
-function matMesh(a, site, shared, opts = {}) {
+export function matMesh(a, site, shared, opts = {}) {
     const r = opts.radius || site.r;
     const geo = a.track(new THREE.CircleGeometry(1, 96));
     // add rings of vertices for a gently domed, lumpy surface
@@ -116,7 +116,7 @@ function matMesh(a, site, shared, opts = {}) {
 }
 
 // small domed nodules scattered over a mat or a chimney
-function nodules(a, count, color, shared, place, glow = 0.5) {
+export function nodules(a, count, color, shared, place, glow = 0.5) {
     const geo = a.track(new THREE.IcosahedronGeometry(1, 2));
     // lumpy
     const p = geo.attributes.position;

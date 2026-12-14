@@ -24,6 +24,7 @@ import { FLATS_2A, BLOOMS_2A, STORM_ENTRY, DAY2A } from './day2a.js';
 import { SKY_2B, FREEZE_2B, DAY2B, iceRadius } from './day2b.js';
 
 export const DAY2 = { portalRadius: 7, portalY: 14 };
+export const ICE_N = 64;
 
 const CAPTIONS = {
     flats: 'Tidal flats, about 2.5 billion years ago: photograph the oxygen makers. Storm cells drift across; fly around them. Observe, don\'t change history.',
@@ -245,8 +246,29 @@ export function createDay2Sim(seed = 1) {
     const skyOpen = (s) => s.blue > 0.85 && s.phase !== 'flats';
 
     // ---------- the ice ----------
-    const iceEdge = (ang) => sim.iceR + DAY2B.iceRag * (fbm(Math.cos(ang) * 1.7 + 7, Math.sin(ang) * 1.7 + sim.freezeT * 0.02, 41, 3) - 0.35);
+    // the edge, as a distance from the hotspot's shore, sampled at ICE_N
+    // angles round the hotspot and blended between them (the view draws the
+    // same samples, so the ice it shows is the ice the craft meets)
+    const edgeS = new Float32Array(ICE_N);
+    let edgeAt = -1;
+    function edgeSamples() {
+        if (edgeAt === sim.freezeT) return edgeS;
+        edgeAt = sim.freezeT;
+        for (let i = 0; i < ICE_N; i++) {
+            const a = i / ICE_N * Math.PI * 2;
+            edgeS[i] = sim.iceR + DAY2B.iceRag * (fbm(Math.cos(a) * 1.7 + 7, Math.sin(a) * 1.7 + sim.freezeT * 0.02, 41, 3) - 0.35);
+        }
+        return edgeS;
+    }
+    const iceEdge = (ang) => {
+        const e = edgeSamples();
+        let f = (ang / (Math.PI * 2)) * ICE_N;
+        f = ((f % ICE_N) + ICE_N) % ICE_N;
+        const i = Math.floor(f), k = f - i;
+        return e[i] + (e[(i + 1) % ICE_N] - e[i]) * k;
+    };
     sim.iceEdge = iceEdge;
+    sim.iceSamples = edgeSamples;
     // how far (x, z) is from the hotspot's shore
     sim.hotDist = (x, z) => Math.hypot(x - hot.x, z - hot.z) - hot.r * 0.95;
     sim.iceAt = (x, z) => tF != null && sim.hotDist(x, z) > iceEdge(Math.atan2(z - hot.z, x - hot.x));

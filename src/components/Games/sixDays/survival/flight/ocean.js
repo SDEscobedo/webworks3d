@@ -36,7 +36,11 @@ float terrainH(vec2 xz) {
 }
 `;
 
-export function createOcean(a, { heightTex, normalTex, shared, look }) {
+// ext (optional, a level's additions): { uniforms, decl (GLSL declared in
+// both shaders), wave (vertex: may scale A), body (fragment: may change body
+// and N), post (fragment: may change col and alpha) }. Without it the
+// shader is exactly day 1's.
+export function createOcean(a, { heightTex, normalTex, shared, look, ext = {} }) {
     const vents = Array.from({ length: MAX_VENTS }, () => new THREE.Vector4(0, 0, 1, 0));
     const ventCol = Array.from({ length: MAX_VENTS }, () => new THREE.Color(0));
     const rings = Array.from({ length: MAX_RINGS }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -55,6 +59,7 @@ export function createOcean(a, { heightTex, normalTex, shared, look }) {
         uClouds: { value: clouds }, uShade: { value: 0 },
         uRain: { value: 0 }, uUnder: { value: look.under.clone() },
         uLamp: shared.uLamp, uLampDir: shared.uLampDir, uFlash: shared.uFlash, uFlashCol: shared.uFlashCol,
+        ...(ext.uniforms || {}),
     };
     const mat = fogShader(a, {
         transparent: true, side: THREE.DoubleSide,
@@ -64,6 +69,7 @@ export function createOcean(a, { heightTex, normalTex, shared, look }) {
             uniform vec4 uRings[${MAX_RINGS}];
             ${WATER_COMMON}
             varying vec3 vPos; varying vec3 vWaveN; varying float vCrest; varying float vH;
+            ${ext.decl || ''}
             #include <fog_pars_vertex>
             // directional waves: (dir.x, dir.y, wavelength, speed)
             const vec4 W0 = vec4(0.8, 0.6, 38.0, 1.0);
@@ -83,6 +89,7 @@ export function createOcean(a, { heightTex, normalTex, shared, look }) {
                 // calmer in the shallows, still near the shore
                 float calm = 0.35 + 0.65 * smoothstep(-1.0, -9.0, tH);
                 float A = uWaveAmp * calm;
+                ${ext.wave || ''}
                 float h = 0.0; vec2 d = vec2(0.0);
                 wave(W0, A * 0.55, wp.xz, h, d);
                 wave(W1, A * 0.35, wp.xz, h, d);
@@ -116,6 +123,7 @@ export function createOcean(a, { heightTex, normalTex, shared, look }) {
             uniform vec4 uLamp; uniform vec3 uLampDir; uniform vec4 uFlash; uniform vec3 uFlashCol;
             varying vec3 vPos; varying vec3 vWaveN; varying float vCrest; varying float vH;
             ${NOISE_GLSL}
+            ${ext.decl || ''}
             #include <fog_pars_fragment>
             void main() {
                 vec3 V = uCamPos - vPos; float camDist = length(V); V /= camDist;
@@ -157,6 +165,7 @@ export function createOcean(a, { heightTex, normalTex, shared, look }) {
                     glow += uVentCol[i] * v.w * exp(-d2 * 1.4) * wob;
                 }
                 body += glow * 0.9;
+                ${ext.body || ''}
                 // reflection: sky gradient + sun glint + flashes
                 vec3 R = reflect(-V, N);
                 float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
@@ -193,6 +202,7 @@ export function createOcean(a, { heightTex, normalTex, shared, look }) {
                 float alpha = mix(0.42, 0.93, smoothstep(0.5, 11.0, depth));
                 alpha = max(alpha, fres * 0.9 + clamp(foam, 0.0, 1.0));
                 if (below) { col = mix(uUnder, col, 0.35); alpha = 0.92; }
+                ${ext.post || ''}
                 gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
                 #include <fog_fragment>
             }`,

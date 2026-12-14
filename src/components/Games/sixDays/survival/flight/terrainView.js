@@ -84,8 +84,10 @@ function displaced(a, world, cx, cz, size, segs, drop, sites, opts) {
     return a.track(g);
 }
 
-export function createTerrain(a, world, { sites = [], rockNormal, shared, look }) {
-    const uniforms = { uTime: { value: 0 }, uWaterCol: { value: look.waterFog.clone() }, uLava: { value: look.lava ?? 1 } };
+// ext (optional, a level's additions): { uniforms, decl, color (GLSL that
+// may change diffuseColor.rgb, with vWPos and vWN) }
+export function createTerrain(a, world, { sites = [], rockNormal, shared, look, ext = {} }) {
+    const uniforms = { uTime: { value: 0 }, uWaterCol: { value: look.waterFog.clone() }, uLava: { value: look.lava ?? 1 }, ...(ext.uniforms || {}) };
     const mat = a.trackMaterial(new THREE.MeshStandardMaterial({
         vertexColors: true, roughness: 0.93, metalness: 0, normalMap: rockNormal, normalScale: new THREE.Vector2(0.45, 0.45),
         envMapIntensity: 0.35,
@@ -96,7 +98,8 @@ export function createTerrain(a, world, { sites = [], rockNormal, shared, look }
             .replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow; varying vec3 vWPos; varying vec3 vWN;')
             .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGlow = glow; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
         sh.fragmentShader = sh.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWPos; varying vec3 vWN; uniform float uTime, uLava; uniform vec3 uWaterCol; uniform vec4 uLamp; uniform vec3 uLampDir;')
+            .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWPos; varying vec3 vWN; uniform float uTime, uLava; uniform vec3 uWaterCol; uniform vec4 uLamp; uniform vec3 uLampDir;\n' + (ext.decl || ''))
+            .replace('#include <color_fragment>', '#include <color_fragment>\n' + (ext.color || ''))
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 float pulse = 0.75 + 0.25 * sin(uTime * 1.7 + vWPos.x * 0.3) * sin(uTime * 1.1 + vWPos.z * 0.2);
                 totalEmissiveRadiance += vec3(1.0, 0.28, 0.04) * vGlow * pulse * 2.2 * uLava;`)

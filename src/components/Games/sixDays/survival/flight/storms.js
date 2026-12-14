@@ -14,6 +14,7 @@ import { HAZ } from './mission.js';
 export const STORM = {
     r: [28, 42],
     top: [95, 115],
+    base: 42, // the cloud base, where the bolts start
     drift: [3, 5], // m/s along the prevailing wind
     build: 18, mature: [35, 50], decay: 15,
     strikeEvery: [1.5, 3], // in a mature cell
@@ -126,8 +127,8 @@ export function stepStorms(sim, st, dt, opts = {}) {
             // strikes stay under their cloud
             const dd = Math.hypot(x - q.x, z - q.z);
             if (dd > q.r) { x = q.x + (x - q.x) * q.r / dd; z = q.z + (z - q.z) * q.r / dd; }
-            sim.strikes.push({ id: sim.nextId++, x, z, y: Math.max(0, sim.world.height(x, z)), t: 0, warn: HAZ.lightningWarn, top: q.top, cell: q.id });
-            sim.emit('lightningWarn', { x, z, near: Math.hypot(x - c.x, z - c.z) < 20, cell: q.id });
+            sim.strikes.push({ id: sim.nextId++, x, z, y: Math.max(0, sim.world.height(x, z)), t: 0, warn: HAZ.lightningWarn, top: q.top, base: STORM.base, cell: q.id });
+            sim.emit('lightningWarn', { x, z, near: Math.hypot(x - c.x, z - c.z) < 20, cell: q.id, from: STORM.base });
         }
         // downbursts: a warning, then a column that shoves down and out
         if (!q.burst && q.burstAt.length && q.t >= q.burstAt[0] && q.stage === 'mature') {

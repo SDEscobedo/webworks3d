@@ -5,6 +5,7 @@
 
         <!-- overlays: heat, hurt, shutter flash -->
         <div v-if="hud.heat != null" class="absolute inset-0 pointer-events-none heat" :style="{ opacity: Math.max(0, hud.heat - 0.35) * 1.4 }"></div>
+        <div v-if="hud.ice != null" class="absolute inset-0 pointer-events-none frost" :style="{ opacity: Math.max(0, hud.ice - 0.3) * 1.3 }"></div>
         <div v-if="hud.hurt" class="absolute inset-0 pointer-events-none hurt"></div>
         <div v-if="hud.flash" class="absolute inset-0 pointer-events-none bg-white/70"></div>
 
@@ -41,7 +42,9 @@
             <p class="text-xs sm:text-sm font-semibold leading-tight" :class="phaseClass">{{ phaseLabel }}</p>
             <div class="meter mt-1"><span class="lbl">Hull</span><div class="bar"><div class="fill" :style="{ width: pct(hud.hull), background: hullColor }"></div></div></div>
             <div class="meter mt-1"><span class="lbl">Energy</span><div class="bar"><div class="fill bg-cyan-400" :style="{ width: pct(hud.energy) }"></div></div></div>
-            <div class="meter mt-1"><span class="lbl">Lamp<span v-if="hud.light" class="text-amber-300"> on</span></span><div class="bar"><div class="fill bg-amber-200" :style="{ width: pct(hud.battery) }"></div></div></div>
+            <div v-if="hasLamp" class="meter mt-1"><span class="lbl">Lamp<span v-if="hud.light" class="text-amber-300"> on</span></span><div class="bar"><div class="fill bg-amber-200" :style="{ width: pct(hud.battery) }"></div></div></div>
+            <div v-if="hud.ice != null" class="meter mt-1"><span class="lbl">Ice<span v-if="hud.thawing" class="text-amber-300"> thaw</span><span v-else-if="hud.icing > 0.02" class="text-sky-300"> +</span></span><div class="bar"><div class="fill" :style="{ width: pct(hud.ice), background: iceColor }"></div></div></div>
+            <div v-if="hud.blue != null && hud.phase === 'oxidation'" class="meter mt-1"><span class="lbl">Sky</span><div class="bar"><div class="fill skyfill" :style="{ width: pct(hud.blue) }"></div></div></div>
             <div v-if="hud.heat != null" class="meter mt-1"><span class="lbl">Heat</span><div class="bar"><div class="fill" :style="{ width: pct(hud.heat), background: heatColor }"></div></div></div>
             <div v-if="hud.signal" class="meter mt-1"><span class="lbl">Life<span v-if="hud.signal.warmer" class="text-amber-300"> warmer</span><span v-else-if="hud.signal.colder" class="text-sky-300"> colder</span></span><div class="bar"><div class="fill signal" :style="{ width: pct(hud.signal.k) }"></div></div></div>
             <p class="mt-1 text-[0.68rem] sm:text-xs font-mono text-slate-200">
@@ -70,6 +73,7 @@
             </div>
             <div class="radar" aria-hidden="true">
                 <span class="ring"></span><span v-if="hud.radar && hud.radar.ping >= 0 && hud.radar.ping < 1" class="pulse" :style="{ width: hud.radar.ping * 100 + '%', height: hud.radar.ping * 100 + '%' }"></span>
+                <span v-for="(q, i) in (hud.storms || [])" :key="'s' + i" class="storm" :class="q.stage" :style="{ left: 50 + q.x * 46 + '%', top: 50 + q.y * 46 + '%', width: q.r * 92 + '%', height: q.r * 92 + '%', opacity: 0.25 + 0.6 * q.k }"></span>
                 <span class="me"></span>
                 <span v-for="(b, i) in (hud.radar ? hud.radar.blips : [])" :key="i" class="blip" :style="{ left: 50 + b.x * 46 + '%', top: 50 + b.y * 46 + '%', opacity: b.a, '--c': b.color }"></span>
             </div>
@@ -77,6 +81,7 @@
                 <p><span class="k">ALT</span> {{ hud.altitude }} m</p>
                 <p><span class="k">GND</span> <span :class="hud.clearance < 6 ? 'text-red-300' : ''">{{ hud.clearance }}</span> m</p>
                 <p><span class="k">SPD</span> {{ hud.speed }} <span class="k">THR</span> {{ Math.round((hud.throttle || 0) * 100) }}%</p>
+                <p v-if="hud.climbHold" class="text-emerald-300">CLIMB HOLD</p>
             </div>
         </div>
         <div v-if="tutorialText && !outcome && !paused && !hud.framing" class="tutor absolute left-1/2 -translate-x-1/2 z-10 pointer-events-none text-center" :class="isTouch ? 'bottom-[19rem]' : 'bottom-24'">
@@ -121,9 +126,15 @@
         <p v-if="photo && (photo.kind === 'fail' || photo.kind === 'dup')" :key="'f' + photo.n" class="nogood absolute left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center" role="status">{{ failText }}</p>
         <div class="absolute left-1/2 -translate-x-1/2 top-[17.2rem] sm:top-[8.8rem] z-10 pointer-events-none flex flex-col items-center gap-1 w-[92%] sm:w-auto">
             <p v-if="hud.disturb" class="toast bad">Observe, don't change: you disturbed life (&minus;120)</p>
-            <p v-if="hud.gust" class="toast warn">Gust coming</p>
+            <p v-if="hud.gust" class="toast warn">{{ hud.ice != null ? 'Ice wind coming off the ice' : 'Gust coming' }}</p>
+            <p v-if="hud.burst" class="toast bad">Downburst: get out sideways</p>
+            <p v-else-if="hud.inStorm === 'mature'" class="toast warn">Inside a thunderstorm: lightning and turbulence</p>
+            <p v-if="hud.stall" class="toast bad">Stall: the air is thin, nose down for speed</p>
+            <p v-if="hud.ice != null && hud.ice > 0.7 && !hud.thawing" class="toast bad">Icing up: fly into warm steam to thaw</p>
+            <p v-if="hud.thawing" class="toast ok">Thawing in the warm {{ hud.thawing === 'volcano' ? 'plume' : 'steam' }}</p>
+            <p v-if="hud.inSnow" class="toast warn">Snow squall: the craft ices fast here</p>
             <p v-if="hud.grace" class="toast ok">New craft: a few seconds of grace</p>
-            <p v-if="hud.high > 0" class="toast warn">High haze: debris and lightning find you up here. Descend.</p>
+            <p v-if="hud.high > 0" class="toast warn">{{ level.id === 'day2' ? 'Ultraviolet up here: little ozone yet. Take your photos, then descend.' : 'High haze: debris and lightning find you up here. Descend.' }}</p>
             <p v-if="hud.overLand && hud.clearance < 5 && hud.speed > 12 && !hud.dead" class="toast warn">Terrain: pull up</p>
             <p v-if="hud.heat != null && hud.heat > 0.8" class="toast bad">Overheating: find cloud shadow or dip into the water</p>
         </div>
@@ -136,7 +147,8 @@
             </div>
             <div class="absolute right-3 bottom-5 z-20 flex items-end gap-2">
                 <div class="flex flex-col gap-2 items-center">
-                    <button class="sm" :class="hud.light ? 'on' : ''" aria-label="Searchlight" @pointerdown.prevent="tap('light')">Lamp</button>
+                    <button v-if="hasClimb" class="sm" :class="hud.climbHold ? 'on' : ''" aria-label="Climb hold: a steady climb until you push down" @pointerdown.prevent="tap('climb')">Climb</button>
+                    <button v-else class="sm" :class="hud.light ? 'on' : ''" aria-label="Searchlight" @pointerdown.prevent="tap('light')">Lamp</button>
                     <button class="sm" :class="hud.sonarReady ? '' : 'dim'" aria-label="Sonar" @pointerdown.prevent="tap('sonar')">Sonar</button>
                     <button class="mid" :class="[btn.boost ? 'on' : '', hud.boostReady ? '' : 'dim']" @pointerdown.prevent="press('boost', true)" @pointerup="press('boost', false)" @pointercancel="press('boost', false)" @pointerleave="press('boost', false)">Boost</button>
                 </div>
@@ -150,7 +162,7 @@
             </div>
         </template>
         <p v-if="!isTouch && !paused && !outcome" class="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none text-[0.68rem] font-mono text-blue-200/70 whitespace-nowrap">
-            <template v-if="hud.mouse">Mouse: fly toward the pointer, hold click: camera &middot; </template>W/S nose up/down &middot; A/D turn &middot; R/F or wheel: throttle &middot; hold Space: camera &middot; Shift boost &middot; C sonar &middot; L lamp &middot; G mouse {{ hud.mouse ? 'off' : 'on' }} &middot; Esc pause
+            <template v-if="hud.mouse">Mouse: fly toward the pointer, hold click: camera &middot; </template>W/S nose up/down &middot; A/D turn &middot; R/F or wheel: throttle &middot; hold Space: camera &middot; Shift boost &middot; C sonar &middot; {{ hasClimb ? 'V climb hold' : 'L lamp' }} &middot; G mouse {{ hud.mouse ? 'off' : 'on' }} &middot; Esc pause
         </p>
 
         <!-- pause menu -->
@@ -167,7 +179,7 @@
                 </div>
             </div>
             <div v-else class="card w-[min(30rem,94%)] max-h-[90%] overflow-y-auto">
-                <journal-page :entries="journalEntries" :run="runEntries" :hints="hints" />
+                <journal-page :day="level.id === 'day2' ? 2 : 1" :entries="journalEntries" :run="runEntries" :hints="hints" />
                 <div class="mt-3 text-center"><button class="btn primary" @click.stop="showJournal = false">Back</button></div>
             </div>
         </div>
@@ -189,7 +201,7 @@
                     </dl>
                     <p class="mt-1 text-xs text-slate-400">{{ starHint }}</p>
                 </div>
-                <journal-page class="mt-2" :entries="journalEntries" :run="runEntries" compact />
+                <journal-page :day="level.id === 'day2' ? 2 : 1" class="mt-2" :entries="journalEntries" :run="runEntries" compact />
                 <div class="mt-3 flex flex-wrap justify-center gap-2">
                     <button class="btn" @click.stop="$emit('retry')">Retry</button>
                     <button v-if="next && outcome.success" class="btn primary" @click.stop="$emit('next', next.id)">Next: {{ nextLabel }}</button>
@@ -224,13 +236,20 @@ export default {
         };
     },
     computed: {
+        hasLamp() { return !(this.level.controls && this.level.controls.lamp === false); },
+        hasClimb() { return !!(this.level.controls && this.level.controls.climbHold); },
+        iceColor() { const v = this.hud.ice || 0; return v > 0.7 ? '#f87171' : v > 0.4 ? '#7dd3fc' : '#e0f2fe'; },
         phaseLabel() {
             const p = this.hud.phase;
+            if (this.level.id === 'day2') return { flats: 'Photograph the oxygen makers', oxidation: 'The Great Oxidation Event', climb: 'Climb above the storms', freeze: 'The Huronian ice closes in', portal: 'Reach the time portal' }[p] || (this.outcome ? (this.outcome.success ? 'Complete' : 'Failed') : '');
             return { explore: 'Find and photograph vent life', clearing: 'The Great Clearing', portal: 'Reach the time portal', light: 'Life meets the light', crisis: 'Adaptation crisis (hypothesis)', sun: 'Climb to the Sun' }[p] || (this.outcome ? (this.outcome.success ? 'Complete' : 'Failed') : '');
         },
         // the part of the day the player is in
-        actTitle() { return { explore: 'Dark Waters', clearing: 'The Great Clearing', light: 'The Clearing', crisis: 'The Clearing', sun: 'The Clearing', portal: 'The Clearing' }[this.hud.phase] || this.level.title; },
-        phaseClass() { return { clearing: 'text-amber-200', portal: 'text-cyan-200', crisis: 'text-red-300', sun: 'text-amber-200' }[this.hud.phase] || 'text-emerald-200'; },
+        actTitle() {
+            if (this.level.id === 'day2') return { flats: 'The Tidal Flats', oxidation: 'The Tidal Flats', climb: 'The Blue Sky', freeze: 'The Ice', portal: 'The Ice' }[this.hud.phase] || this.level.title;
+            return { explore: 'Dark Waters', clearing: 'The Great Clearing', light: 'The Clearing', crisis: 'The Clearing', sun: 'The Clearing', portal: 'The Clearing' }[this.hud.phase] || this.level.title;
+        },
+        phaseClass() { return { oxidation: 'text-sky-300', climb: 'text-sky-200', freeze: 'text-blue-100', clearing: 'text-amber-200', portal: 'text-cyan-200', crisis: 'text-red-300', sun: 'text-amber-200' }[this.hud.phase] || 'text-emerald-200'; },
         hullColor() { const v = this.hud.hull; return v > 0.5 ? '#34d399' : v > 0.25 ? '#fbbf24' : '#f87171'; },
         heatColor() { const v = this.hud.heat; return v > 0.8 ? '#f87171' : v > 0.5 ? '#fb923c' : '#fde68a'; },
         next() { return nextPlayable(this.level.id); },
@@ -243,7 +262,7 @@ export default {
             if (p.steady < 0.75) return 'Hold steady';
             if (p.centre < 0.75) return 'Centre it';
             if (p.angle < 0.7) return 'Look down on it from higher';
-            if (p.light < 0.9) return 'Too dark: use the lamp';
+            if (p.light < 0.9) return this.hasLamp ? 'Too dark: use the lamp' : 'Too dark: wait for the storm to pass';
             return 'Good shot';
         },
         tutorialStep() {
@@ -275,6 +294,7 @@ export default {
             const ph = this.photo;
             if (!ph) return '';
             if (ph.id === 'sun') return 'THE SUN, FIRST LIGHT';
+            if (ph.id === 'sky-blue' && ph.kind === 'new') return 'THE FIRST BLUE SKY';
             if (ph.kind === 'better') return 'BETTER PHOTO';
             return ph.tag === 'stylized' ? 'NEW SPECIES RECORDED' : 'NEW JOURNAL RECORD';
         },
@@ -291,7 +311,12 @@ export default {
                 centre: 'Off-centre: put the subject in the middle',
                 angle: 'Flat angle: look down on it from higher',
                 steady: 'Shaky: hold the craft steady',
-                light: 'Too dark: turn on the lamp (L)',
+                light: this.hasLamp ? 'Too dark: turn on the lamp (L)' : 'Too dark: wait for the storm shadow to pass',
+                'pearls-shade': 'No pearls in storm shade: they show only in sunlight, wait for the storm to pass',
+                'refuge-wait': 'Not open water yet: the last open water shows once the ice closes in',
+                'glacier-wait': 'No glacier yet: it reaches the sea a little into the freeze',
+                'sky-climb': 'Too low: climb above the storms first',
+                'sky-turn': 'No sky subject in frame: follow the markers (blue sky up high, haze band, the layers below)',
             };
             if (ph.kind === 'dup') {
                 const st = '★'.repeat(ph.had) + '☆'.repeat(3 - ph.had);
@@ -304,6 +329,7 @@ export default {
         starHint() {
             if (!this.outcome) return '';
             if (!this.outcome.success) return 'Keep the hull up: watch the warning glows and markers.';
+            if (this.outcome.stars < 3 && this.level.id === 'day2') return this.outcome.stars < 2 ? 'For 2 stars: 11 or more journal entries with a mean of 2 stars.' : 'For 3 stars: 13 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.';
             if (this.outcome.stars < 3) return 'More stars: more journal entries with sharp, close, centred photos; for 3, keep the hull up and disturb nothing.';
             return 'A complete, careful record.';
         },
@@ -381,7 +407,7 @@ export default {
                 if (e.code === 'KeyR' && !e.repeat && this.outcome) this.$emit('retry');
                 return;
             }
-            if (e.repeat && (e.code === 'KeyC' || e.code === 'KeyL')) { e.preventDefault(); return; }
+            if (e.repeat && (e.code === 'KeyC' || e.code === 'KeyL' || e.code === 'KeyV')) { e.preventDefault(); return; }
             if (this.runner.key(e.code, true)) e.preventDefault();
         },
         onKeyUp(e) { if (this.runner) this.runner.key(e.code, false); },
@@ -429,6 +455,10 @@ export default {
 .toast.warn { border: 1px solid rgba(251, 191, 36, 0.7); color: #fef3c7; }
 .icon { width: 2.4rem; height: 2.4rem; display: flex; align-items: center; justify-content: center; border-radius: 0.4rem; background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(147, 197, 253, 0.3); }
 .heat { background: radial-gradient(ellipse at center, transparent 45%, rgba(255, 110, 20, 0.55) 100%); }
+.frost { box-shadow: inset 0 0 140px 50px rgba(220, 240, 255, 0.75); background: radial-gradient(ellipse at center, transparent 55%, rgba(225, 240, 255, 0.35) 100%); }
+.fill.skyfill { background: linear-gradient(90deg, #d2b27a, #3f78c8); }
+.radar .storm { position: absolute; transform: translate(-50%, -50%); border-radius: 9999px; background: radial-gradient(circle, rgba(148, 163, 184, 0.75), rgba(148, 163, 184, 0.15) 70%, transparent); }
+.radar .storm.mature { background: radial-gradient(circle, rgba(250, 204, 21, 0.75), rgba(248, 113, 113, 0.35) 60%, transparent); }
 .hurt { box-shadow: inset 0 0 110px 40px rgba(255, 40, 30, 0.55); }
 .marker { position: absolute; transform: translate(-50%, -50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; transition: left 0.08s linear, top 0.08s linear; }
 .marker .dia { width: 0.8rem; height: 0.8rem; transform: rotate(45deg); border: 2px solid var(--c); box-shadow: 0 0 8px var(--c); background: rgba(2, 6, 23, 0.35); }

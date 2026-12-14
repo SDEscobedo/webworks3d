@@ -199,7 +199,7 @@ export function createMissionBase(seed, world, opts) {
             if (s.done || s.t < s.warn) continue;
             s.done = true;
             const hd = Math.hypot(c.x - s.x, c.z - s.z);
-            sim.emit('lightning', { x: s.x, y: s.y, z: s.z, near: Math.max(0, 1 - hd / 60), top: s.top });
+            sim.emit('lightning', { x: s.x, y: s.y, z: s.z, near: Math.max(0, 1 - hd / 60), top: s.top, from: s.base });
             if (hd < HAZ.lightningRadius && c.y > -0.5 && c.y < (s.top ?? Infinity)) sim.hurt(HAZ.lightningDamage, 'lightning');
         }
         sim.strikes = sim.strikes.filter((s) => s.t < s.warn + 0.4);
