@@ -13,6 +13,7 @@ import { createDay2Sim, day2Bot } from './day2.js';
 import { createDay3Sim, day3Bot } from './day3.js';
 import { createDay4Sim, day4Bot } from './day4.js';
 import { createDay5Sim, day5Bot } from './day5.js';
+import { createDay6Sim, day6Bot } from './day6.js';
 
 const LEVELS = [
     {
@@ -71,7 +72,19 @@ const LEVELS = [
         },
         globeT: 150e6,
     },
-    { id: 'day6', day: 6, title: 'The land fauna', playable: false, globeT: 60e6 },
+    {
+        id: 'day6', day: 6, title: 'The land fauna', playable: true, kind: 'flight',
+        createSim: createDay6Sim, bot: day6Bot, view: 'day6',
+        mission: 'Creep up on the grassland herds of 12 million years ago before a volcano\'s ash buries them, jump through time to the mammoth steppe of the last ice age, then ride out a blizzard off the ice sheet',
+        missionShort: 'Grassland herds, the mammoth steppe, the blizzard',
+        phases: 'grassland>jump>steppe>blizzard>portal>outcome',
+        controls: { lamp: false, climbHold: true },
+        ui: {
+            journal: { groups: [{ level: 'day6a', label: 'The Grasslands', of: 9 }, { level: 'day6b', label: 'The Last Ice Age', of: 12 }], note: 'Two ages of one land: about 12 million and about 20,000 years ago.' },
+            stars: ['For 2 stars: 12 or more journal entries with a mean of 2 stars.', 'For 3 stars: 14 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.'],
+        },
+        globeT: 12e6,
+    },
 ].map((l) => ({ ...l, data: DAYS[l.day - 1] }));
 
 export default LEVELS;
