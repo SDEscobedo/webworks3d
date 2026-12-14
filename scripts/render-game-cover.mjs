@@ -25,7 +25,7 @@ const profile = `${tmpdir()}/render-game-cover-${process.pid}`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // WebP quality; dense starfields compress poorly, so Light Clock uses less
-const QUALITY = { 'light-clock': 78 };
+const QUALITY = { 'light-clock': 78, 'six-days': 84 };
 // One composition per game. Each loads the game page, freezes a scene and
 // hides the HTML overlay; the caller takes the screenshot.
 const COMPOSE = {
