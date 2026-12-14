@@ -41,7 +41,7 @@ export default [
         title: 'Six Days',
         route: '/g/SixDays',
         cover: '/games/six-days-cover.webp',
-        alt: 'Six Days, day 5: a pterosaur glides over a Mesozoic sea toward pale cliffs topped with conifers, a dark overhang and circling birds on the left, fish glinting below',
+        alt: 'Six Days, day 5: the time craft skims a turquoise Jurassic lagoon toward a pale limestone island with conifers, as long-tailed pterosaurs hunt low over the water',
         tagline: 'Grow, then survive each day\'s crisis.',
     },
     {
