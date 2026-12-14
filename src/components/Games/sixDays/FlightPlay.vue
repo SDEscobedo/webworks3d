@@ -8,6 +8,9 @@
         <div v-if="hud.ice != null" class="absolute inset-0 pointer-events-none frost" :style="{ opacity: Math.max(0, hud.ice - 0.3) * 1.3 }"></div>
         <div v-if="hud.hurt" class="absolute inset-0 pointer-events-none hurt"></div>
         <div v-if="hud.flash" class="absolute inset-0 pointer-events-none bg-white/70"></div>
+        <!-- the time jump: a burst of light, then the new era -->
+        <div v-if="extra && extra.jump > 0" class="absolute inset-0 pointer-events-none timejump" :style="{ opacity: Math.min(1, extra.jump * 1.6) }"></div>
+        <p v-if="extra && extra.jump > 0.15 && extra.yearsAgo" class="absolute inset-x-0 top-1/3 text-center pointer-events-none timejump-text" :style="{ opacity: Math.min(1, extra.jump * 2) }">{{ extra.yearsAgo }}</p>
 
         <!-- markers: revealed life, the portal, the break in the clouds -->
         <template v-if="!outcome">
@@ -46,10 +49,12 @@
             <div v-if="hud.ice != null" class="meter mt-1"><span class="lbl">Ice<span v-if="hud.thawing" class="text-amber-300"> thaw</span><span v-else-if="hud.icing > 0.02" class="text-sky-300"> +</span></span><div class="bar"><div class="fill" :style="{ width: pct(hud.ice), background: iceColor }"></div></div></div>
             <div v-if="hud.blue != null && hud.phase === 'oxidation'" class="meter mt-1"><span class="lbl">Sky</span><div class="bar"><div class="fill skyfill" :style="{ width: pct(hud.blue) }"></div></div></div>
             <div v-if="hud.heat != null" class="meter mt-1"><span class="lbl">Heat</span><div class="bar"><div class="fill" :style="{ width: pct(hud.heat), background: heatColor }"></div></div></div>
+            <div v-if="gauge" class="meter mt-1"><span class="lbl">{{ gauge.label }}<span v-if="gauge.note" class="text-slate-300"> &middot; {{ gauge.note }}</span></span><div class="bar"><div class="fill" :style="{ width: pct(gauge.value), background: gauge.color }"></div><span v-if="gauge.mark != null" class="gmark" :style="{ left: pct(gauge.mark) }"></span></div></div>
             <div v-if="hud.signal" class="meter mt-1"><span class="lbl">Life<span v-if="hud.signal.warmer" class="text-amber-300"> warmer</span><span v-else-if="hud.signal.colder" class="text-sky-300"> colder</span></span><div class="bar"><div class="fill signal" :style="{ width: pct(hud.signal.k) }"></div></div></div>
             <p class="mt-1 text-[0.68rem] sm:text-xs font-mono text-slate-200">
                 <span title="Crafts left">Crafts <span v-for="i in (hud.maxCrafts || 3)" :key="i" :class="i <= hud.crafts ? 'text-cyan-300' : 'text-slate-600'">&#9650;</span></span> &middot;
                 Journal {{ hud.entries }}<span v-if="hud.species">/{{ hud.species }}</span><span v-if="hud.remaining > 0" class="text-slate-400"> &middot; {{ hud.remaining }} more to go</span>
+                <span v-if="extra && extra.timeLeft != null" :class="extra.timeLeft < 30 ? 'text-red-300' : 'text-slate-300'"> &middot; {{ clock(extra.timeLeft) }}</span>
                 <span v-if="hud.heat != null" class="ml-1" :class="hud.wet ? 'text-cyan-300' : hud.shade ? 'text-emerald-300' : 'text-amber-300'">&middot; {{ hud.wet ? 'cooling in water' : hud.shade ? 'in shade' : 'in sun' }}</span>
             </p>
         </div>
@@ -133,6 +138,7 @@
             <p v-if="hud.ice != null && hud.ice > 0.7 && !hud.thawing" class="toast bad">Icing up: fly into warm steam to thaw</p>
             <p v-if="hud.thawing" class="toast ok">Thawing in the warm {{ hud.thawing === 'volcano' ? 'plume' : 'steam' }}</p>
             <p v-if="hud.inSnow" class="toast warn">Snow squall: the craft ices fast here</p>
+            <p v-for="(t, i) in (extra ? extra.toasts : [])" :key="'x' + i" class="toast" :class="t.kind">{{ t.text }}</p>
             <p v-if="hud.grace" class="toast ok">New craft: a few seconds of grace</p>
             <p v-if="hud.high > 0" class="toast warn">{{ level.id === 'day2' ? 'Ultraviolet up here: little ozone yet. Take your photos, then descend.' : 'High haze: debris and lightning find you up here. Descend.' }}</p>
             <p v-if="hud.overLand && hud.clearance < 5 && hud.speed > 12 && !hud.dead" class="toast warn">Terrain: pull up</p>
@@ -179,7 +185,7 @@
                 </div>
             </div>
             <div v-else class="card w-[min(30rem,94%)] max-h-[90%] overflow-y-auto">
-                <journal-page :day="level.id === 'day2' ? 2 : 1" :entries="journalEntries" :run="runEntries" :hints="hints" />
+                <journal-page :day="level.day" :groups="journalGroups" :entries="journalEntries" :run="runEntries" :hints="hints" />
                 <div class="mt-3 text-center"><button class="btn primary" @click.stop="showJournal = false">Back</button></div>
             </div>
         </div>
@@ -201,7 +207,7 @@
                     </dl>
                     <p class="mt-1 text-xs text-slate-400">{{ starHint }}</p>
                 </div>
-                <journal-page :day="level.id === 'day2' ? 2 : 1" class="mt-2" :entries="journalEntries" :run="runEntries" compact />
+                <journal-page :day="level.day" :groups="journalGroups" class="mt-2" :entries="journalEntries" :run="runEntries" compact />
                 <div class="mt-3 flex flex-wrap justify-center gap-2">
                     <button class="btn" @click.stop="$emit('retry')">Retry</button>
                     <button v-if="next && outcome.success" class="btn primary" @click.stop="$emit('next', next.id)">Next: {{ nextLabel }}</button>
@@ -236,16 +242,21 @@ export default {
         };
     },
     computed: {
+        extra() { return this.hud.extra || null; },
+        gauge() { return this.extra && this.extra.gauge; },
+        journalGroups() { return (this.level.ui && this.level.ui.journal) || null; },
         hasLamp() { return !(this.level.controls && this.level.controls.lamp === false); },
         hasClimb() { return !!(this.level.controls && this.level.controls.climbHold); },
         iceColor() { const v = this.hud.ice || 0; return v > 0.7 ? '#f87171' : v > 0.4 ? '#7dd3fc' : '#e0f2fe'; },
         phaseLabel() {
             const p = this.hud.phase;
+            if (this.extra && !this.outcome) return this.extra.phaseLabel;
             if (this.level.id === 'day2') return { flats: 'Photograph the oxygen makers', oxidation: 'The Great Oxidation Event', climb: 'Climb above the storms', freeze: 'The Huronian ice closes in', portal: 'Reach the time portal' }[p] || (this.outcome ? (this.outcome.success ? 'Complete' : 'Failed') : '');
             return { explore: 'Find and photograph vent life', clearing: 'The Great Clearing', portal: 'Reach the time portal', light: 'Life meets the light', crisis: 'Adaptation crisis (hypothesis)', sun: 'Climb to the Sun' }[p] || (this.outcome ? (this.outcome.success ? 'Complete' : 'Failed') : '');
         },
         // the part of the day the player is in
         actTitle() {
+            if (this.extra) return this.extra.actTitle || this.level.title;
             if (this.level.id === 'day2') return { flats: 'The Tidal Flats', oxidation: 'The Tidal Flats', climb: 'The Blue Sky', freeze: 'The Ice', portal: 'The Ice' }[this.hud.phase] || this.level.title;
             return { explore: 'Dark Waters', clearing: 'The Great Clearing', light: 'The Clearing', crisis: 'The Clearing', sun: 'The Clearing', portal: 'The Clearing' }[this.hud.phase] || this.level.title;
         },
@@ -266,8 +277,9 @@ export default {
             return 'Good shot';
         },
         tutorialStep() {
-            const i = ['fly', 'sonar', 'lamp', 'frame', 'shoot'].indexOf(this.hud.tutorial);
-            return i < 0 ? '' : `Field training ${i + 1}/5`;
+            const steps = ['fly', 'sonar', 'lamp', 'frame', 'shoot'].filter((k) => k !== 'lamp' || this.hasLamp);
+            const i = steps.indexOf(this.hud.tutorial);
+            return i < 0 ? '' : `Field training ${i + 1}/${steps.length}`;
         },
         tutorialText() {
             const t = this.hud.tutorial, touch = this.isTouch, mouse = this.hud.mouse;
@@ -320,15 +332,18 @@ export default {
             };
             if (ph.kind === 'dup') {
                 const st = '★'.repeat(ph.had) + '☆'.repeat(3 - ph.had);
-                const hint = ph.had >= 3 ? 'nothing more to gain here' : (why[ph.why] || 'this photo was not better').replace(/^[^:]*: /, '') + ' for more stars';
+                const hint = ph.had >= 3 ? 'nothing more to gain here' : (why[ph.why] || (ph.why && ph.why.includes(' ') ? ph.why : '') || 'this photo was not better').replace(/^[^:]*: /, '') + ' for more stars';
                 return `Already recorded ${st} (${ph.title}): ${hint}`;
             }
-            return why[ph.why] || 'Not usable';
+            // a level's own reason, already in words
+            return why[ph.why] || (ph.why && ph.why.includes(' ') ? ph.why : 'Not usable');
         },
         resultTitle() { return this.hud.result ? this.hud.result.title : ''; },
         starHint() {
             if (!this.outcome) return '';
             if (!this.outcome.success) return 'Keep the hull up: watch the warning glows and markers.';
+            const ui = this.level.ui || {};
+            if (this.outcome.stars < 3 && ui.stars) return this.outcome.stars < 2 ? ui.stars[0] : ui.stars[1];
             if (this.outcome.stars < 3 && this.level.id === 'day2') return this.outcome.stars < 2 ? 'For 2 stars: 11 or more journal entries with a mean of 2 stars.' : 'For 3 stars: 13 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.';
             if (this.outcome.stars < 3) return 'More stars: more journal entries with sharp, close, centred photos; for 3, keep the hull up and disturb nothing.';
             return 'A complete, careful record.';
@@ -364,6 +379,7 @@ export default {
         if (this.runner) { this.runner.dispose(); this.runner = null; }
     },
     methods: {
+        clock: (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`,
         pct: (x) => (Math.max(0, Math.min(1, x || 0)) * 100).toFixed(1) + '%',
         deg: (r) => Math.round((r || 0) * 57.3),
         pause() {
@@ -444,6 +460,7 @@ export default {
 </script>
 
 <style scoped>
+.gmark { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px #000; }
 .meter { display: grid; grid-template-columns: 3.4rem 1fr; align-items: center; gap: 0.3rem; }
 .meter .lbl { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.05em; color: #cbd5e1; text-shadow: 0 1px 2px #000; white-space: nowrap; }
 .bar { position: relative; height: 0.5rem; border-radius: 9999px; background: rgba(2, 6, 23, 0.7); border: 1px solid rgba(148, 163, 184, 0.45); overflow: hidden; }
@@ -460,6 +477,8 @@ export default {
 .radar .storm { position: absolute; transform: translate(-50%, -50%); border-radius: 9999px; background: radial-gradient(circle, rgba(148, 163, 184, 0.75), rgba(148, 163, 184, 0.15) 70%, transparent); }
 .radar .storm.mature { background: radial-gradient(circle, rgba(250, 204, 21, 0.75), rgba(248, 113, 113, 0.35) 60%, transparent); }
 .hurt { box-shadow: inset 0 0 110px 40px rgba(255, 40, 30, 0.55); }
+.timejump { background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.95), rgba(127, 246, 255, 0.75) 35%, rgba(30, 64, 175, 0.45) 75%); }
+.timejump-text { font-family: ui-monospace, monospace; font-size: 1.1rem; letter-spacing: 0.25em; color: #0f172a; text-transform: uppercase; }
 .marker { position: absolute; transform: translate(-50%, -50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; transition: left 0.08s linear, top 0.08s linear; }
 .marker .dia { width: 0.8rem; height: 0.8rem; transform: rotate(45deg); border: 2px solid var(--c); box-shadow: 0 0 8px var(--c); background: rgba(2, 6, 23, 0.35); }
 .marker.portal .dia, .marker.sun .dia { width: 1.1rem; height: 1.1rem; border-radius: 9999px; transform: none; }

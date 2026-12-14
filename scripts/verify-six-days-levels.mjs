@@ -1,18 +1,10 @@
 // Checks the Six Days levels with their own logic
 // (src/components/Games/sixDays/survival), headless, at the game's fixed
-// time step. Day 1 (one level: "Dark Waters", the Great Clearing, "The
-// Clearing") is a craft mission: see the flight checks below. For every creature level it checks that
-//   - the phase machine runs flourish -> crisisWarning -> crisis -> outcome;
-//   - a run is deterministic for a seed (same outcome twice) and differs
-//     between seeds;
-//   - the level's scripted bot survives on every seed tried, and on most of
-//     them it earns 2 stars or more; 3 stars is reached on some seed;
-//   - an idle player loses on every seed;
-//   - a sloppier player (reacts 0.3 s late) still survives most crises;
-//   - the action matters: the bot without it grows clearly less.
+// time step. Every playable day is a craft mission (kind 'flight'): see
+// the flight checks below.
 // Plus the framework: star thresholds, progress storage, the level list,
 // the Field Journal.
-// Flight level (day 1): the photo scoring function on fixed cases; mission
+// Flight levels (days 1 to 6): the photo scoring function on fixed cases; mission
 // and phase progression (dark -> the clearing, lived in place -> light ->
 // crisis -> Sun -> portal); hull, heat and the penalty for disturbing life;
 // the scripted bot finishes the day on every seed; an idle player fails;
@@ -36,6 +28,8 @@ const D1A = await load('day1a.js');
 const D1 = await load('day1.js');
 const D2 = await load('day2.js');
 const D2B = await load('day2b.js');
+const D4 = await load('day4.js');
+const D6 = await load('day6.js');
 const ST = await load('flight/storms.js');
 const J = await load('journal.js');
 const SEEDS = Number(process.argv[2]) || 20;
@@ -54,8 +48,9 @@ ok('stars: survived, 0.85 = 3', core.starsFor(true, 0.85) === 3);
 const r1 = core.createRng(42), r2 = core.createRng(42);
 ok('rng deterministic', [0, 1, 2, 3, 4].every(() => r1() === r2()));
 ok('levels for days 1..6 in order, day 1 one level', LEVELS.map((l) => l.day).join() === '1,2,3,4,5,6' && LEVELS.every((l) => l.data && l.data.n === l.day));
-ok('days 1, 2 and 5 playable, the rest locked', LEVELS.filter((l) => l.playable).map((l) => l.id).join() === 'day1,day2,day5');
-ok('next after day 1 is day 2, then day 5', L.nextPlayable('day1')?.id === 'day2' && L.nextPlayable('day2')?.id === 'day5' && L.isUnlocked(L.levelById('day1'), {}));
+ok('days 1 to 6 playable', LEVELS.filter((l) => l.playable).map((l) => l.id).join() === 'day1,day2,day3,day4,day5,day6');
+ok('next after day 1 is day 2, then days 3, 4, 5 and 6', L.nextPlayable('day1')?.id === 'day2' && L.nextPlayable('day2')?.id === 'day3' && L.nextPlayable('day3')?.id === 'day4' && L.nextPlayable('day4')?.id === 'day5' && L.nextPlayable('day5')?.id === 'day6' && !L.nextPlayable('day6') && L.isUnlocked(L.levelById('day1'), {}));
+ok('every playable day is a craft mission', LEVELS.filter((l) => l.playable).every((l) => l.kind === 'flight'));
 ok('day 2 is open without day 1 (for testing)', L.isUnlocked(L.levelById('day2'), {}));
 const mem = { s: {}, getItem(k) { return this.s[k] ?? null; }, setItem(k, v) { this.s[k] = v; } };
 L.recordOutcome('day1', { stars: 2, score: 900 }, mem);
@@ -67,50 +62,6 @@ ok('progress: an old 1-B result counts for day 1', L.loadProgress(old).day1?.sta
 J.addToJournal([{ id: 'a', level: 'day1a', stars: 2, q: 0.6 }, { id: 'b', level: 'day1a', stars: 0, q: 0.1 }], mem);
 const jr = J.addToJournal([{ id: 'a', level: 'day1a', stars: 1, q: 0.3 }, { id: 'c', level: 'day1b', stars: 3, q: 0.9 }], mem);
 ok('journal keeps the best, skips blanks', jr.journal.entries.a.q === 0.6 && !jr.journal.entries.b && jr.added.join() === 'c' && J.journalFor(jr.journal, 'day1a').length === 1);
-
-// a player that sees the world 0.3 s late
-function lagged(bot, lag = 0.3) {
-    const q = [];
-    return (sim) => { q.push(bot(sim)); return q.length > Math.round(lag / core.FIXED_DT) ? q.shift() : core.IDLE(); };
-}
-
-for (const lv of LEVELS.filter((l) => l.playable && l.kind !== 'flight')) {
-    const tag = lv.id;
-    // phases and a sane length
-    const a = core.simulate(lv, 1, lv.bot);
-    ok(`${tag}: phases in order`, a.phases.join('>') === 'flourish>crisisWarning>crisis>outcome', a.phases.join('>'));
-    ok(`${tag}: 3-5 minutes`, a.outcome && a.outcome.time >= 170 && a.outcome.time <= 300, a.outcome && a.outcome.time.toFixed(0));
-    // determinism: the whole end state, not only the outcome
-    const fp = (r) => JSON.stringify([r.outcome, r.sim.survival, r.sim.colony || r.sim.player]);
-    const b = core.simulate(lv, 1, lv.bot);
-    ok(`${tag}: deterministic`, fp(a) === fp(b));
-    const c = core.simulate(lv, 2, lv.bot);
-    ok(`${tag}: seeds differ`, fp(a) !== fp(c));
-
-    let won = 0, two = 0, three = 0, idleLost = 0, lagWon = 0;
-    const growths = [], noActGrowths = [];
-    const noAction = (sim) => ({ ...lv.bot(sim), action: sim.phase === 'flourish' ? false : lv.bot(sim).action });
-    for (let s = 1; s <= SEEDS; s++) {
-        const o = core.simulate(lv, s, lv.bot).outcome;
-        if (o.survived) won++;
-        if (o.stars >= 2) two++;
-        if (o.stars === 3) three++;
-        growths.push(o.growth);
-        const idle = core.simulate(lv, s, core.IDLE).outcome;
-        if (!idle.survived && idle.stars === 0) idleLost++;
-        if (core.simulate(lv, s, lagged(lv.bot)).outcome.survived) lagWon++;
-        noActGrowths.push(core.simulate(lv, s, noAction).outcome.growth);
-    }
-    const g = growths.sort((x, y) => x - y);
-    const na = noActGrowths.sort((x, y) => x - y);
-    console.log(`${tag}: bot won ${won}/${SEEDS}, 2+ stars ${two}, 3 stars ${three}, growth min ${g[0].toFixed(2)} median ${g[g.length >> 1].toFixed(2)}; idle lost ${idleLost}/${SEEDS}; late player won ${lagWon}/${SEEDS}; without the action growth median ${na[na.length >> 1].toFixed(2)}`);
-    ok(`${tag}: bot survives every seed`, won === SEEDS, `${won}/${SEEDS}`);
-    ok(`${tag}: bot earns 2+ stars on most seeds`, two >= SEEDS * 0.7, `${two}/${SEEDS}`);
-    ok(`${tag}: 3 stars reachable`, three >= 1);
-    ok(`${tag}: idle player loses`, idleLost === SEEDS, `${idleLost}/${SEEDS}`);
-    ok(`${tag}: the action matters`, na[na.length >> 1] < 0.7 * g[g.length >> 1], `${na[na.length >> 1].toFixed(2)} vs ${g[g.length >> 1].toFixed(2)}`);
-    ok(`${tag}: late player survives most runs`, lagWon >= SEEDS * 0.7, `${lagWon}/${SEEDS}`);
-}
 
 // ---------- day 1: craft missions ----------
 // photo scoring
@@ -450,6 +401,51 @@ function litSim(seed) {
     c.focus = 1; c.x = s0.x + 60; c.z = s0.z; c.y = s0.y + 30; c.yaw = Math.atan2(s0.x - c.x, -(s0.z - c.z)); c.aimPitch = craft.viewOf(c, s0).pitch;
     const far = craft.evaluateShot(c, s0, 1);
     ok('why: too far', mission.shotWhy(s0, far, c) === 'dist-far');
+}
+
+// ---------- day 6: the shy herds, the ash, the ice sheet, the blizzard ----------
+{
+    const loud = (seed) => {
+        const sim = D6.createDay6Sim(seed);
+        let bolts = 0;
+        for (let i = 0; i < 200 * 60 && sim.phase === 'grassland'; i++) {
+            const inp = D6.day6Bot(sim);
+            if (sim.nearShy) { inp.my = 1; inp.boost = i % 120 < 5; }
+            sim.step(inp, core.FIXED_DT);
+            for (const e of sim.drainEvents()) if (e.type === 'bolt') bolts++;
+        }
+        return bolts;
+    };
+    ok('day 6: a craft flying fast and low near the herds makes them bolt', [1, 2, 3].some((s) => loud(s) > 0));
+    let quiet = 0;
+    for (const seed of [1, 2, 3]) {
+        const sim = D6.createDay6Sim(seed);
+        for (let i = 0; i < 200 * 60 && sim.phase === 'grassland'; i++) { sim.step(D6.day6Bot(sim), core.FIXED_DT); for (const e of sim.drainEvents()) if (e.type === 'bolt') quiet++; }
+    }
+    ok('day 6: a quiet approach leaves the herds grazing', quiet === 0, String(quiet));
+    const a = D6.createDay6Sim(4);
+    for (let i = 0; i < (D6.DAY6.ashStart + D6.DAY6.ashTime + 2) * 60 && a.phase !== 'outcome'; i++) { a.step(IDLE_F(), core.FIXED_DT); a.drainEvents(); }
+    ok('day 6: the ash buries the waterhole if its rhinos are not photographed', a.outcome && !a.outcome.success && a.outcome.why === 'ash');
+    let under = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+        const sim = D6.createDay6Sim(seed);
+        under += sim.allSites.filter((q) => q.era === 1 && q.id !== 'icesheet' && sim.underIce(q.x, q.z)).length;
+    }
+    ok('day 6: no ice-age life is placed under the ice sheet', under === 0, String(under));
+}
+
+// ---------- days 4 and 6: open land, no sea in sight ----------
+{
+    // the whole flying area and well beyond it stays above the water line
+    const dry = (sim) => {
+        let low = Infinity;
+        for (let x = -600; x <= 600; x += 12) for (let z = -600; z <= 600; z += 12) low = Math.min(low, sim.world.height(x, z));
+        return low;
+    };
+    for (const [name, make] of [['day 4', (s) => D4.createDay4Sim(s)], ['day 6', (s) => D6.createDay6Sim(s)]]) {
+        const lows = [1, 2, 3, 4, 5].map((s) => dry(make(s)));
+        ok(`${name}: an open continent, with no sea anywhere in view`, lows.every((h) => h > 0.2), lows.map((h) => h.toFixed(2)).join(' '));
+    }
 }
 
 console.log(`${passed} passed, ${failed} failed`);

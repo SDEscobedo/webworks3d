@@ -6,12 +6,14 @@
 // module and view, then fill in its entry here.
 // A day may hold several levels (part 'A', 'B', ...); a later part unlocks
 // when the one named in `requires` has been completed. kind 'flight' levels
-// are craft missions (FlightPlay.vue, lazy-loaded views in flight/);
-// the others are the creature levels (LevelPlay.vue).
+// are craft missions (FlightPlay.vue, lazy-loaded views in flight/).
 import { DAYS } from '../timeline.js';
 import { createDay1Sim, day1Bot } from './day1.js';
 import { createDay2Sim, day2Bot } from './day2.js';
+import { createDay3Sim, day3Bot } from './day3.js';
+import { createDay4Sim, day4Bot } from './day4.js';
 import { createDay5Sim, day5Bot } from './day5.js';
+import { createDay6Sim, day6Bot } from './day6.js';
 
 const LEVELS = [
     {
@@ -31,17 +33,58 @@ const LEVELS = [
         controls: { lamp: false, climbHold: true }, // no lamp in daylight; the Climb button takes its place
         globeT: 3.8e9,
     },
-    { id: 'day3', day: 3, title: 'Dry land and seed', playable: false, globeT: 2.3e9 },
-    { id: 'day4', day: 4, title: 'Lights for seasons', playable: false, globeT: 355e6 },
     {
-        id: 'day5', day: 5, title: 'Swarms in the waters, flying creatures', playable: true,
-        createSim: createDay5Sim, bot: day5Bot, view: 'day5',
-        flourishLabel: 'Hunt the swarms', crisisLabel: 'The asteroid (K–Pg)',
-        globeT: 120e6,
-        controls: { move: 'Swim / fly', action: 'Dash bite', airAction: 'Hold: dive', crisisAction: 'Hold: land' },
-        threatEdge: 'bottom', // the burning front comes from behind the camera
+        id: 'day3', day: 3, title: 'Dry land and seed', playable: true, kind: 'flight',
+        createSim: createDay3Sim, bot: day3Bot, view: 'day3',
+        mission: 'Photograph the bare new land ahead of a flash flood, jump through time to the first forests, then reach the last living reef as the sea loses its oxygen',
+        missionShort: 'Bare land, the first forests, dead water',
+        phases: 'land>jump>forest>kellwasser>portal>outcome',
+        controls: { lamp: false, climbHold: true },
+        ui: {
+            journal: { groups: [{ level: 'day3a', label: 'The New Land', of: 6 }, { level: 'day3b', label: 'The First Forests', of: 10 }], note: 'Two eras of one coast: about 2.2 billion and about 380 million years ago. Entries marked debated are open questions in the science.' },
+            stars: ['For 2 stars: 11 or more journal entries with a mean of 2 stars.', 'For 3 stars: 13 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.'],
+        },
+        globeT: 2.3e9,
     },
-    { id: 'day6', day: 6, title: 'The land fauna', playable: false, globeT: 60e6 },
+    {
+        id: 'day4', day: 4, title: 'Lights for seasons', playable: true, kind: 'flight',
+        createSim: createDay4Sim, bot: day4Bot, view: 'day4',
+        mission: 'Photograph the coal swamp ahead of a wildfire, jump through time to a forest near the South Pole as the polar night falls, then reach the last forest before the great dying',
+        missionShort: 'Coal swamp fire, polar night, the great dying',
+        phases: 'swamp>jump>polar>dying>portal>outcome',
+        controls: { climbHold: true }, // the searchlight is needed in the polar night
+        ui: {
+            journal: { groups: [{ level: 'day4a', label: 'The Coal Swamp', of: 7 }, { level: 'day4b', label: 'The Polar Forest', of: 10 }], note: 'Two eras of one coast: about 305 and about 255 million years ago. Entries marked debated are open questions in the science.' },
+            stars: ['For 2 stars: 11 or more journal entries with a mean of 2 stars.', 'For 3 stars: 13 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.'],
+        },
+        globeT: 305e6,
+    },
+    {
+        id: 'day5', day: 5, title: 'Swarms in the waters, flying creatures', playable: true, kind: 'flight',
+        createSim: createDay5Sim, bot: day5Bot, view: 'day5',
+        mission: 'Photograph a Jurassic hunt at a bait ball before it is eaten, jump through time to the last dinosaurs, then find the survivors as the asteroid\'s debris falls',
+        missionShort: 'Jurassic seas, the last dinosaurs, the impact',
+        phases: 'lagoon>jump>cretaceous>impact>portal>outcome',
+        controls: { lamp: false, climbHold: true },
+        ui: {
+            journal: { groups: [{ level: 'day5a', label: 'The Jurassic Seas', of: 9 }, { level: 'day5b', label: 'The End of the Cretaceous', of: 11 }], note: 'Two eras of one coast: about 150 and about 68 to 66 million years ago. Entries marked debated are open questions in the science.' },
+            stars: ['For 2 stars: 12 or more journal entries with a mean of 2 stars.', 'For 3 stars: 14 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.'],
+        },
+        globeT: 150e6,
+    },
+    {
+        id: 'day6', day: 6, title: 'The land fauna', playable: true, kind: 'flight',
+        createSim: createDay6Sim, bot: day6Bot, view: 'day6',
+        mission: 'Creep up on the grassland herds of 12 million years ago before a volcano\'s ash buries them, jump through time to the mammoth steppe of the last ice age, then ride out a blizzard off the ice sheet',
+        missionShort: 'Grassland herds, the mammoth steppe, the blizzard',
+        phases: 'grassland>jump>steppe>blizzard>portal>outcome',
+        controls: { lamp: false, climbHold: true },
+        ui: {
+            journal: { groups: [{ level: 'day6a', label: 'The Grasslands', of: 9 }, { level: 'day6b', label: 'The Last Ice Age', of: 12 }], note: 'Two ages of one land: about 12 million and about 20,000 years ago.' },
+            stars: ['For 2 stars: 12 or more journal entries with a mean of 2 stars.', 'For 3 stars: 14 or more entries with a mean of 2.4 stars, 40% hull left, nothing disturbed.'],
+        },
+        globeT: 12e6,
+    },
 ].map((l) => ({ ...l, data: DAYS[l.day - 1] }));
 
 export default LEVELS;

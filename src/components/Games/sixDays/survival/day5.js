@@ -1,363 +1,303 @@
-// Day 5, "Swarms in the waters, flying creatures" (pure logic, no three.js).
-// Mesozoic. Flourish A (sea): a marine reptile eats fish swarms (action =
-// dash bite) while great sea monsters (tanninim) patrol. Then you take to
-// the air as a pterosaur. Flourish B (air): hold the action to dive and skim
-// fish from the surface, ride updrafts to rest.
-// Crisis, the asteroid (K-Pg): a flash on the eastern horizon, then a burning
-// front sweeps west with falling debris. Fly west to the cliffs and find the
-// shelter under an overhang (subtle cues only); survive until the front passes.
-//
-// World: x from the coast (west, X_COAST) to the open sea (east); z north-south.
-import { createLevelBase, createRng, clamp, clamp01, dist2 } from './core.js';
+// Day 5, one continuous level (pure logic, no three.js): "Swarms in the
+// waters, flying creatures". One stretch of coast in two ages of reptiles.
+//   lagoon     the Late Jurassic, about 150 million years ago: warm, shallow
+//              seas among low islands, like the lagoons of Solnhofen. A
+//              school of small fish packs into a bait ball and drifts over
+//              the sea; ichthyosaurs drive it from below and pterosaurs dive
+//              on it from above, until nothing is left. Photograph the hunt
+//              before the ball is gone, and the islands' early birds.
+//   jump       a time portal: the same coast about 82 million years later
+//   cretaceous the end of the Cretaceous, about 68 million years ago: a
+//              coastal plain with flowering forests; Triceratops, Edmontosaurus,
+//              Tyrannosaurus, the giant pterosaur Quetzalcoatlus walking on
+//              the ground, mosasaurs in the sea.
+//   impact     66.0 million years ago: the Chicxulub asteroid strikes far
+//              away. Molten debris re-enters over the land; the sky heats.
+//              Photograph the small animals that will survive (in burrows,
+//              in the water) before the sky is too hot to fly.
+//   portal     the day's portal
+// Observe, don't change history: touching life costs points.
+import { createRng, clamp01 } from './core.js';
+import { createLandWorld, riverPoint } from './flight/landWorld.js';
+import { createDaySim, placer, slopeAt, dayBot } from './dayKit.js';
+import { avoidTerrain } from './day1a.js';
 
 export const DAY5 = {
-    xCoast: -80,
-    xEast: 90,
-    zHalf: 55,
-    seaEnd: 75, // seconds of the sea stage
-    toAir: 3, // seconds of the transition
-    schools: 8,
-    fishPerSchool: 26,
-    growthPerFish: 1 / 380,
-    // sea
-    swim: 7,
-    dash: 19,
-    dashTime: 0.32,
-    dashCooldown: 1,
-    hunger: 0.015,
-    fishHeal: 0.012,
-    predators: 2,
-    predPatrol: 4,
-    predChase: 6.2,
-    predSight: 15,
-    predHit: 0.25,
-    // air
-    fly: 9,
-    diveRate: 1.7,
-    climbRate: 0.85,
-    flightDrain: 0.016,
-    climbDrain: 0.02,
-    updraftHeal: 0.09,
-    updrafts: 3,
-    // crisis
-    frontStart: 100,
-    frontSpeed: 3.2,
-    frontBurn: 0.9,
-    debrisEvery: 0.55,
-    debrisTelegraph: 1.5,
-    debrisRadius: 2.6,
-    debrisHit: 0.17,
-    shelterRadius: 5,
+    ballTime: 230, // seconds for the bait ball to be eaten
+    ballSpeed: 2.4, // metres per second, its drift
+    heatTime: 220, // seconds for the sky to grow too hot
+    heatHurt: 0.05, // per second, high in the hot sky
+    debrisEvery: 3.2, // seconds between debris strikes at the start
 };
+
+export const LAGOON_5A = [
+    { id: 'baitball', shown: true, title: 'A bait ball', color: '#b8d8f0', where: 'ball', r: 8, near: 10, far: 40, moving: true, noTouch: true,
+        caption: 'Small fish such as Leptolepides, common in the Solnhofen limestone, swam in schools. Packed into a ball, a school is harder for any one hunter to pick from.' },
+    { id: 'ichthyosaur', title: 'Ichthyosaurs on the hunt', color: '#7aa0c8', where: 'ball', r: 6, near: 9, far: 32, moving: true, noTouch: true,
+        caption: 'Ichthyosaurs were dolphin-shaped marine reptiles that bore live young at sea; Aegirosaurus is known from Solnhofen.' },
+    { id: 'rhamphorhynchus', title: 'Rhamphorhynchus diving', color: '#d8a060', where: 'ball', r: 5, near: 8, far: 30, moving: true, noTouch: true, elevOk: false,
+        caption: 'Rhamphorhynchus, a long-tailed pterosaur with a tail vane, caught fish at the surface; some fossils have fish in the gut.' },
+    { id: 'archaeopteryx', title: 'Archaeopteryx', color: '#c8a870', where: 'island', r: 3, near: 6, far: 24, moving: true,
+        caption: 'Archaeopteryx (about 150 million years ago) had feathered wings and also teeth, clawed fingers and a long bony tail: a dinosaur close to the first birds.' },
+    { id: 'compsognathus', title: 'Compsognathus', color: '#9a8a5a', where: 'island', r: 3, near: 6, far: 24, moving: true,
+        caption: 'Compsognathus was a small, quick, meat-eating dinosaur; one fossil holds a lizard in its belly.' },
+    { id: 'ammonites', title: 'Ammonites', color: '#e8c890', where: 'shelf', r: 6, near: 8, far: 30,
+        caption: 'Ammonites, relatives of squid in coiled shells, swarmed in Jurassic seas; their fast-changing shells date the rocks.' },
+    { id: 'spongereef', title: 'Sponge reef', color: '#d8c070', where: 'shelf', r: 9, near: 11, far: 40,
+        caption: 'In the Late Jurassic, glass sponges and microbes built reef mounds on the sea floor of what is now southern Germany.' },
+    { id: 'lagoon', title: 'A still, salty lagoon', color: '#8ad0c8', where: 'lagoon', r: 10, near: 12, far: 44,
+        caption: 'Behind the reefs, still lagoons grew salty and lost their oxygen at the bottom: whatever sank there lay undisturbed, which is why Solnhofen fossils are so fine.' },
+    { id: 'plesiosaur', title: 'Plesiosaur', color: '#6a8aa0', where: 'open', r: 6, near: 9, far: 34, moving: true,
+        caption: 'Plesiosaurs swam with four long flippers; many had small heads on very long necks.' },
+];
+export const CRET_5B = [
+    { id: 'flowers', title: 'Flowering forest', color: '#d88ab0', where: 'wood', r: 7, near: 11, far: 40, elevOk: false,
+        caption: 'By the end of the Cretaceous, flowering plants such as early relatives of magnolias had spread over the land among conifers and ferns.' },
+    { id: 'triceratops', title: 'Triceratops herd', color: '#9a7a4a', where: 'plain', r: 7, near: 11, far: 40, moving: true,
+        caption: 'Triceratops (about 68 to 66 million years ago) was a large plant-eater with a bony frill and three horns.' },
+    { id: 'tyrannosaurus', title: 'Tyrannosaurus', color: '#8a5a3a', where: 'plain', r: 5, near: 10, far: 36, moving: true,
+        caption: 'Tyrannosaurus rex, one of the largest meat-eating dinosaurs, lived in western North America at the very end of the Cretaceous.' },
+    { id: 'edmontosaurus', title: 'Edmontosaurus by the river', color: '#7a8a5a', where: 'bank', r: 7, near: 10, far: 36, moving: true,
+        caption: 'Edmontosaurus, a duck-billed dinosaur, grazed in herds with batteries of hundreds of grinding teeth.' },
+    { id: 'quetzalcoatlus', title: 'Quetzalcoatlus', color: '#c8b0a0', where: 'plain', r: 5, near: 9, far: 34, moving: true,
+        caption: 'Quetzalcoatlus, a pterosaur with wings about 10 m across, stood as tall as a giraffe and likely hunted small animals on foot.' },
+    { id: 'mosasaur', title: 'Mosasaur', color: '#5a7a8a', where: 'open', r: 6, near: 9, far: 34, moving: true,
+        caption: 'Mosasaurs were huge marine lizards, top predators of the Late Cretaceous seas.' },
+];
+export const IMPACT_5C = [
+    { id: 'fireball', shown: true, title: 'The Chicxulub impact', color: '#ffb060', where: 'horizon', r: 30, near: 40, far: 120, noTouch: true, elevOk: false, glow: true, hidden: true, tag: 'debated',
+        caption: 'About 66.0 million years ago an asteroid some 10 km wide struck what is now Yucatán, Mexico. How hot the sky grew as its debris fell back is debated.' },
+    { id: 'burrow', title: 'A mammal at its burrow', color: '#a88a6a', where: 'ground', r: 3, near: 6, far: 22,
+        caption: 'Small mammals such as multituberculates, which could shelter in burrows, survived the extinction; about three quarters of species did not.' },
+    { id: 'crocodile', title: 'Crocodile in the river', color: '#6a7a4a', where: 'bank', r: 4, near: 7, far: 26, moving: true,
+        caption: 'Crocodiles and turtles came through the extinction, sheltered in fresh water and able to go long without food.' },
+    { id: 'turtle', title: 'Turtles in the shallows', color: '#7a8a6a', where: 'shallows', r: 4, near: 7, far: 26,
+        caption: 'Freshwater turtles are among the survivors; food chains in rivers ran on dead plant matter while the sky was dark.' },
+    { id: 'bird', title: 'Early modern birds', color: '#b8a080', where: 'shore', r: 3, near: 6, far: 24, moving: true,
+        caption: 'Birds of the modern kind, such as Asteriornis (about 66.7 million years ago), were already living; ground-dwelling birds came through, the other dinosaurs did not.' },
+];
 
 const CAPTIONS = {
-    flourish: 'You are a marine reptile. Eat the fish swarms (action: dash bite). Keep away from the great sea monsters.',
-    crisisWarning: 'A flash on the eastern horizon: an asteroid has struck. Fly west to the cliffs and look for shelter.',
-    crisis: 'The burning front is coming from the east. Find the shelter under the cliffs; dodge the falling debris.',
-    survived: 'You found shelter; the front has passed.',
-    lost: 'You did not survive.',
+    lagoon: 'About 150 million years ago: warm, shallow seas among islands. A school of fish has packed into a bait ball and the hunters are closing in. Photograph the hunt before the ball is eaten.',
+    jump0: 'The Jurassic lagoon is in the Field Journal. A time portal opened: through it, the same coast about 82 million years later.',
+    cretaceous: 'About 68 million years ago: the last of the dinosaurs on a coastal plain, with flowers in the forests. Photograph them; something is coming.',
+    impact: '66.0 million years ago: an asteroid has struck far away. Molten debris is falling back over the land and the sky is heating. Photograph the small animals that will survive, then get out.',
+    portal: 'The survivors are in the Field Journal. A time portal opened; ahead, the age of mammals.',
+    survived: 'Through the portal with the Field Journal safe: from the Jurassic seas to the end of the dinosaurs.',
+    lost: 'All three crafts were lost.',
+    'fail-ball': 'The bait ball was eaten before the hunt was in the Field Journal.',
+    'fail-heat': 'The sky grew too hot to fly before the survivors were in the Field Journal.',
+    timeout: 'The time window closed.',
 };
-const AIR_CAPTION = 'Now a pterosaur over the same sea. Hold the action to dive and skim fish; rest in the updrafts.';
-const TO_AIR_CAPTION = 'You take to the air...';
 
 export function createDay5Sim(seed = 1) {
-    const C = DAY5;
-    const rng = createRng(seed);
-    const sim = createLevelBase({ flourish: 150, crisisWarning: 8, crisis: 90 }, CAPTIONS);
-    sim.stage = 'sea'; // 'sea' | 'toAir' | 'air'
-    sim.stageT = 0;
-    const me = { x: 40, z: 0, vx: 0, vz: 0, heading: Math.PI, h: 0, dashT: 0, dashCd: 0, invuln: 0, sheltered: false, skimming: false, inUpdraft: false };
-    sim.player = me;
-    sim.shelter = { x: C.xCoast + 2, z: rng.range(-40, 40), r: C.shelterRadius };
-    sim.front = { x: C.frontStart, active: false };
-    sim.impact = 0; // seconds since the flash, -1 before
-    sim.impactAt = -1;
-    sim.debris = [];
-    sim.threat = 0;
-    sim.gauge = null;
-    sim.fishEaten = 0;
-    sim.crisisLeft = null; // seconds until the front passes the cliffs
-    let debrisTimer = 0;
-    let prevAction = false;
-
-    const inSea = (x, z, m = 6) => x > C.xCoast + 12 + m && x < C.xEast - m && Math.abs(z) < C.zHalf - m;
-    function placeSchool(s, avoidX, avoidZ) {
-        for (let k = 0; k < 30; k++) {
-            s.x = rng.range(C.xCoast + 20, C.xEast - 10);
-            s.z = rng.range(-C.zHalf + 8, C.zHalf - 8);
-            if (dist2(s.x, s.z, avoidX, avoidZ) > 22 * 22) break;
-        }
-        s.count = C.fishPerSchool;
-        const a = rng() * Math.PI * 2;
-        s.vx = Math.cos(a) * 1.5; s.vz = Math.sin(a) * 1.5;
-        s.wander = rng() * 100;
-        s.bitten = 0;
+    const world = createLandWorld(seed + 5000, { main: { r: 125, h: 24, d: 165 }, islands: [{ r: 50, h: 15 }, { r: 40, h: 12 }, { r: 32, h: 10 }], rivers: 2, seaFloor: -20 });
+    const rng = createRng(seed * 71 + 9);
+    const P = placer(world, rng);
+    const main = world.islands[0];
+    const isles = world.islands.slice(1);
+    const len = (r) => r.pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - r.pts[i - 1].x, p.z - r.pts[i - 1].z) : 0), 0);
+    const rivers = world.rivers.slice().sort((a, b) => len(b) - len(a));
+    const R = rivers[0], R2 = rivers[1] || R;
+    const sites = [];
+    const add = (spec, p, set, era, extra = {}) => {
+        if (!p) return null;
+        const s = { ...spec, set, era, x: p.x, y: p.y, z: p.z, found: !!spec.shown, seed: Math.floor(rng() * 1e6), ...extra };
+        sites.push(s);
         return s;
-    }
-    sim.schools = [];
-    for (let i = 0; i < C.schools; i++) {
-        const s = placeSchool({ id: i }, me.x, me.z);
-        if (i === 0) { s.x = me.x - 12; s.z = me.z + 4; } // a first meal in sight
-        sim.schools.push(s);
-    }
-    const schoolR = (s) => 1.4 + 2.2 * Math.sqrt(s.count / C.fishPerSchool);
-
-    sim.predators = [];
-    for (let i = 0; i < C.predators; i++) {
-        const way = [];
-        // they start well away from you
-        const cx = rng.range(-35, 0), cz = (i % 2 ? 1 : -1) * rng.range(15, 30);
-        for (let k = 0; k < 4; k++) way.push([clamp(cx + rng.range(-28, 28), C.xCoast + 24, C.xEast - 10), clamp(cz + rng.range(-25, 25), -C.zHalf + 8, C.zHalf - 8)]);
-        sim.predators.push({ x: way[0][0], z: way[0][1], heading: 0, way, wi: 1, chasing: false, stun: 0, speed: 0 });
-    }
-    sim.updrafts = [];
-    for (let i = 0; i < C.updrafts; i++) {
-        const nearCoast = i === 0;
-        sim.updrafts.push({
-            x: nearCoast ? C.xCoast + 16 : rng.range(-30, 70),
-            z: nearCoast ? rng.range(-35, 35) : rng.range(-40, 40),
-            r: 5.5, phase: rng() * 6,
-        });
-    }
-
-    function steer(input, dt, speed, accel) {
-        let mx = input.mx || 0, mz = -(input.my || 0);
-        const m = Math.hypot(mx, mz);
-        if (m > 1) { mx /= m; mz /= m; }
-        const k = 1 - Math.exp(-accel * dt);
-        me.vx += (mx * speed - me.vx) * k;
-        me.vz += (mz * speed - me.vz) * k;
-        me.x += me.vx * dt; me.z += me.vz * dt;
-        const sp = Math.hypot(me.vx, me.vz);
-        if (sp > 0.5) me.heading = Math.atan2(me.vz, me.vx);
-        // bounds: open sea to the east, cliffs to the west
-        const xMin = sim.stage === 'sea' ? C.xCoast + 14 : C.xCoast + 1.5;
-        if (me.x < xMin) { me.x = xMin; me.vx = Math.max(0, me.vx); }
-        if (me.x > C.xEast) { me.x = C.xEast; me.vx = Math.min(0, me.vx); }
-        if (Math.abs(me.z) > C.zHalf) { me.z = Math.sign(me.z) * C.zHalf; me.vz = 0; }
-    }
-
-    function eat(s, n) {
-        const k = Math.min(n, s.count);
-        if (k <= 0) return 0;
-        s.count -= k;
-        sim.fishEaten += k;
-        sim.grow(k * C.growthPerFish);
-        sim.heal(k * C.fishHeal);
-        return k;
-    }
-
-    function updateSchools(dt) {
-        for (const s of sim.schools) {
-            s.wander += dt * 0.4;
-            let ax = Math.cos(s.wander * 1.3 + s.id) * 0.8, az = Math.sin(s.wander + s.id * 2) * 0.8;
-            // flee the hunter a little (slower than it)
-            const d = Math.sqrt(dist2(s.x, s.z, me.x, me.z));
-            if (d < 9 && d > 0.01) { ax += (s.x - me.x) / d * 3; az += (s.z - me.z) / d * 3; }
-            s.vx += (ax - s.vx) * dt * 1.5; s.vz += (az - s.vz) * dt * 1.5;
-            s.x += s.vx * dt; s.z += s.vz * dt;
-            if (!inSea(s.x, s.z, 0)) { s.vx = -s.vx; s.vz = -s.vz; s.x = clamp(s.x, C.xCoast + 13, C.xEast - 1); s.z = clamp(s.z, -C.zHalf + 1, C.zHalf - 1); }
-            s.bitten = Math.max(0, s.bitten - dt);
-            if (s.count < 5 && d > 20) placeSchool(s, me.x, me.z);
-            s.r = schoolR(s);
-        }
-    }
-
-    function sea(input, dt) {
-        updateSchools(dt);
-        me.dashCd -= dt;
-        if (input.action && !prevAction && me.dashCd <= 0) {
-            me.dashT = C.dashTime; me.dashCd = C.dashCooldown;
-            sim.emit('dash');
-        }
-        const dashing = me.dashT > 0;
-        me.dashT -= dt;
-        if (dashing) {
-            const sp = Math.hypot(me.vx, me.vz);
-            let dx = input.mx || 0, dz = -(input.my || 0);
-            if (Math.hypot(dx, dz) < 0.1) { dx = Math.cos(me.heading); dz = Math.sin(me.heading); }
-            const m = Math.hypot(dx, dz);
-            const v = Math.max(sp, C.dash);
-            me.vx = dx / m * v; me.vz = dz / m * v;
-            me.x += me.vx * dt; me.z += me.vz * dt;
-            steer({ mx: 0, my: 0 }, 0, 0, 0);
-        } else steer(input, dt, C.swim, 4);
-        // feeding: nibble when close, a big bite on a dash
-        for (const s of sim.schools) {
-            const d = Math.sqrt(dist2(s.x, s.z, me.x, me.z));
-            if (d < s.r + 1.3) {
-                if (dashing && s.bitten <= 0) { const k = eat(s, 7); if (k) { s.bitten = 0.6; sim.emit('bite', { x: s.x, z: s.z, n: k }); } }
-                else if (Math.floor(sim.t * 2.5) !== Math.floor((sim.t - dt) * 2.5)) { if (eat(s, 1)) sim.emit('eat', { x: s.x, z: s.z }); }
-            }
-        }
-        sim.hurt(C.hunger * dt);
-        // the great sea monsters
-        me.invuln -= dt;
-        for (const p of sim.predators) {
-            p.stun -= dt;
-            const d = Math.sqrt(dist2(p.x, p.z, me.x, me.z));
-            if (!p.chasing && d < C.predSight && p.stun <= 0) { p.chasing = true; sim.emit('chase'); }
-            if (p.chasing && (d > C.predSight + 9 || p.stun > 0)) p.chasing = false;
-            let tx, tz, sp;
-            if (p.chasing) { tx = me.x; tz = me.z; sp = C.predChase; } else {
-                const w = p.way[p.wi]; tx = w[0]; tz = w[1]; sp = p.stun > 0 ? C.predPatrol * 1.3 : C.predPatrol;
-                if (dist2(p.x, p.z, tx, tz) < 9) p.wi = (p.wi + 1) % p.way.length;
-            }
-            const want = Math.atan2(tz - p.z, tx - p.x);
-            let da = want - p.heading;
-            da = Math.atan2(Math.sin(da), Math.cos(da));
-            p.heading += clamp(da, -1.6 * dt, 1.6 * dt);
-            p.speed += (sp - p.speed) * Math.min(1, dt * 2);
-            p.x += Math.cos(p.heading) * p.speed * dt; p.z += Math.sin(p.heading) * p.speed * dt;
-            if (d < 2.8 && me.invuln <= 0 && p.stun <= 0) {
-                sim.hurt(C.predHit);
-                me.invuln = 1.5; p.stun = 3; p.chasing = false;
-                p.heading += Math.PI * 0.8;
-                const k = 14 / Math.max(d, 0.5);
-                me.vx += (me.x - p.x) * k; me.vz += (me.z - p.z) * k;
-                sim.emit('hit', { x: me.x, z: me.z });
-            }
-        }
-    }
-
-    function air(input, dt, crisis) {
-        if (!crisis) updateSchools(dt);
-        steer(input, dt, C.fly, 2.6);
-        me.inUpdraft = false;
-        for (const u of sim.updrafts) if (dist2(u.x, u.z, me.x, me.z) < u.r * u.r) me.inUpdraft = true;
-        const climbing = !input.action;
-        me.h = clamp01(me.h + (input.action ? -C.diveRate : (me.inUpdraft ? 1.6 : C.climbRate)) * dt);
-        // perched in the shelter: stay down until you fly out of it
-        if (me.sheltered && dist2(me.x, me.z, sim.shelter.x, sim.shelter.z) < sim.shelter.r * sim.shelter.r) me.h = 0;
-        me.skimming = me.h < 0.14;
-        if (me.inUpdraft) {
-            if (sim.phase !== 'crisis') sim.heal(C.updraftHeal * dt);
-            if (Math.floor(sim.t) !== Math.floor(sim.t - dt)) sim.emit('updraft');
-        } else if (!crisis) sim.hurt((C.flightDrain + (climbing && me.h < 1 ? C.climbDrain : 0)) * dt);
-        if (me.skimming && !crisis) {
-            for (const s of sim.schools) {
-                if (dist2(s.x, s.z, me.x, me.z) < (s.r + 1.6) ** 2 && Math.floor(sim.t * 5) !== Math.floor((sim.t - dt) * 5)) {
-                    if (eat(s, 1)) sim.emit('catch', { x: me.x, z: me.z });
-                }
-            }
-        }
-        if (me.h <= 0 && !me.sheltered && Math.floor(sim.t * 3) !== Math.floor((sim.t - dt) * 3)) { sim.hurt(0.02); sim.emit('splash', { x: me.x, z: me.z }); }
-    }
-
-    function crisis(dt, warning) {
-        if (warning) {
-            if (sim.impactAt < 0) { sim.impactAt = sim.t; sim.emit('impact'); }
-            sim.impact = sim.t - sim.impactAt;
-            sim.threat = 0;
-            return;
-        }
-        sim.impact = sim.t - sim.impactAt;
-        const f = sim.front;
-        if (!f.active) { f.active = true; sim.emit('front'); }
-        f.x -= C.frontSpeed * dt;
-        sim.crisisLeft = Math.max(0, (f.x - (C.xCoast - 4)) / C.frontSpeed);
-        const sh = sim.shelter;
-        const wasSheltered = me.sheltered;
-        me.sheltered = dist2(me.x, me.z, sh.x, sh.z) < sh.r * sh.r && me.h < 0.5;
-        if (me.sheltered && !wasSheltered) sim.emit('shelter');
-        if (me.sheltered) sim.heal(0.05 * dt);
-        sim.threat = clamp01(1 - (f.x - me.x) / 40);
-        if (!me.sheltered && me.x > f.x - 1) {
-            sim.hurt(C.frontBurn * dt);
-            if (Math.floor(sim.t * 3) !== Math.floor((sim.t - dt) * 3)) sim.emit('burn');
-        }
-        // falling debris: a shadow, then the strike
-        debrisTimer -= dt;
-        if (debrisTimer <= 0 && f.x > C.xCoast + 4) {
-            debrisTimer = C.debrisEvery;
-            const a = rng() * Math.PI * 2, r = rng.range(0, 7);
-            const x = me.x + me.vx * 1.3 + Math.cos(a) * r, z = me.z + me.vz * 1.3 + Math.sin(a) * r;
-            // the shelter's mouth stays clear
-            if (dist2(x, z, sh.x, sh.z) > (sh.r + 2) ** 2) sim.debris.push({ x, z, t: 0 });
-        }
-        for (let i = sim.debris.length - 1; i >= 0; i--) {
-            const d = sim.debris[i];
-            d.t += dt;
-            if (d.t >= C.debrisTelegraph && d.t - dt < C.debrisTelegraph) {
-                const hit = dist2(d.x, d.z, me.x, me.z) < C.debrisRadius * C.debrisRadius && !me.sheltered && me.h < 0.85;
-                sim.emit('debris', { x: d.x, z: d.z, hit });
-                if (hit) sim.hurt(C.debrisHit);
-            }
-            if (d.t > C.debrisTelegraph + 0.8) sim.debris.splice(i, 1);
-        }
-        // the front has passed the cliffs: it is over
-        if (f.x < C.xCoast - 4) sim.endCrisis();
-    }
-
-    sim.step = (input, dt) => {
-        if (!sim.tick(dt)) { prevAction = !!input.action; return; }
-        sim.stageT += dt;
-        if (sim.phase === 'flourish') {
-            if (sim.stage === 'sea' && sim.t >= C.seaEnd) {
-                sim.stage = 'toAir'; sim.stageT = 0; sim.caption = TO_AIR_CAPTION; sim.emit('toAir');
-                me.dashT = 0;
-            } else if (sim.stage === 'toAir' && sim.stageT >= C.toAir) {
-                sim.stage = 'air'; sim.stageT = 0; sim.caption = AIR_CAPTION; me.h = 1; sim.emit('stage');
-                sim.survival = Math.max(sim.survival, 0.7); // a new creature, rested
-            }
-            if (sim.stage === 'sea') sea(input, dt);
-            else if (sim.stage === 'toAir') { me.h = clamp01(sim.stageT / C.toAir); me.vx *= 0.98; me.vz *= 0.98; me.x += me.vx * dt; me.z += me.vz * dt; }
-            else air(input, dt, false);
-        } else {
-            air(input, dt, true);
-            crisis(dt, sim.phase === 'crisisWarning');
-        }
-        sim.gauge = sim.stage === 'air' ? { label: 'Height', value: 1 - me.h, lo: 0.86, hi: 1, down: true } : null;
-        prevAction = !!input.action;
     };
+    // a spot whose ground lies in [lo, hi], near a centre, gentle enough
+    const spot = (cx, cz, dLo, dHi, lo, hi, slopeHi = 4, gap = 30, tries = 3000) => P.pick(() => {
+        const a = rng() * Math.PI * 2, d = rng.range(dLo, dHi);
+        const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+        if (Math.hypot(x, z) > world.radius - 30) return null;
+        const h = world.height(x, z);
+        if (h < lo || h > hi || slopeAt(world, x, z) > slopeHi) return null;
+        return { x, y: h, z };
+    }, gap, tries);
+    const nearRiver = (r, lo, hi, dLo, dHi) => P.pick(() => {
+        const q = riverPoint(r, rng.range(0.3, 0.9));
+        const a = rng() * Math.PI * 2, d = rng.range(dLo, dHi);
+        const x = q.x + Math.cos(a) * d, z = q.z + Math.sin(a) * d, h = world.height(x, z);
+        return h >= lo && h <= hi && slopeAt(world, x, z) < 3.5 ? { x, y: h, z } : null;
+    }, 30);
+
+    // ---------- the bait ball's path: a loop over open sea away from the land ----------
+    const seaPts = [];
+    for (let k = 0; k < 400 && seaPts.length < 6; k++) {
+        const q = P.any(world.radius - 60);
+        if (world.height(q.x, q.z) < -12 && seaPts.every((o) => Math.hypot(o.x - q.x, o.z - q.z) > 70)) seaPts.push(q);
+    }
+    if (seaPts.length < 3) seaPts.push({ x: -main.x * 0.8, z: -main.z * 0.8 }, { x: -main.x * 0.5 + 60, z: -main.z * 0.5 }, { x: -main.x * 0.6, z: -main.z * 0.6 - 60 });
+    // order the points into a loop round their centre
+    const cx = seaPts.reduce((s, p) => s + p.x, 0) / seaPts.length, cz = seaPts.reduce((s, p) => s + p.z, 0) / seaPts.length;
+    seaPts.sort((p, q) => Math.atan2(p.z - cz, p.x - cx) - Math.atan2(q.z - cz, q.x - cx));
+    const ballPath = { pts: seaPts, seg: 0, k: 0 };
+
+    // ---------- act 1: the Jurassic lagoon ----------
+    const isle = (i) => isles[i % Math.max(1, isles.length)] || main;
+    for (const sp of LAGOON_5A) {
+        let p = null, extra = {};
+        if (sp.where === 'ball') { p = { x: seaPts[0].x, y: -2.5, z: seaPts[0].z }; extra = { ball: true }; }
+        else if (sp.where === 'island') { const I = isle(sp.id === 'archaeopteryx' ? 0 : 1); p = spot(I.x, I.z, 5, I.r * 0.7, 1.2, 12, 3.5); if (p) extra = { cx: p.x, cz: p.z, ang: rng() * 6.28 }; }
+        else if (sp.where === 'shelf') { const I = isle(sp.id === 'ammonites' ? 2 : 0); p = spot(I.x, I.z, I.r * 0.8, I.r * 1.6, -9, -3, 6, 30); if (p && sp.id === 'ammonites') p.y = Math.min(-2.5, p.y + 3); }
+        else if (sp.where === 'lagoon') {
+            for (let i = 0; i < 3 && !p; i++) { const I = isle(1 + i); p = spot(I.x, I.z, I.r * 0.5, I.r * 1.4, -2.6, -0.3, 4, 26); }
+            if (!p) p = spot(main.x, main.z, main.r * 0.6, main.r * 1.3, -2.6, -0.3, 4, 26);
+        }
+        else if (sp.where === 'open') { p = spot(0, 0, 40, world.radius - 60, -40, -10, 99, 40); if (p) { p.y = -3; extra = { cx: p.x, cz: p.z, ang: rng() * 6.28 }; } }
+        add(sp, p, 'lagoon', 0, extra);
+    }
+    // ---------- act 2: the end of the Cretaceous ----------
+    for (const sp of CRET_5B) {
+        let p = null, extra = {};
+        if (sp.where === 'wood') p = nearRiver(R, 2, 18, 16, 50);
+        else if (sp.where === 'plain') { p = spot(main.x, main.z, 20, main.r * 0.75, 1.5, 14, 2.6, 34); if (p) extra = { cx: p.x, cz: p.z, ang: rng() * 6.28 }; }
+        else if (sp.where === 'bank') { p = nearRiver(R2, 0.6, 5, 7, 18); if (p) extra = { cx: p.x, cz: p.z, ang: rng() * 6.28 }; }
+        else if (sp.where === 'open') { p = spot(main.x, main.z, main.r + 20, main.r + 90, -30, -8, 99, 40); if (p) { p.y = -3; extra = { cx: p.x, cz: p.z, ang: rng() * 6.28 }; } }
+        add(sp, p, 'cretaceous', 1, extra);
+    }
+    // ---------- act 3: the impact ----------
+    for (const sp of IMPACT_5C) {
+        let p = null, extra = {};
+        if (sp.where === 'horizon') {
+            // high over the sea on the far side of the map from the land: the
+            // view draws the fireball's glow on the horizon beyond it
+            const a = Math.atan2(-main.z, -main.x);
+            p = { x: Math.cos(a) * (world.radius - 60), y: 75, z: Math.sin(a) * (world.radius - 60) };
+            P.placed.push(p);
+        } else if (sp.where === 'ground') p = spot(main.x, main.z, 10, main.r * 0.7, 2, 16, 3, 30);
+        else if (sp.where === 'bank') { p = nearRiver(R, 0.4, 3, 5, 12) || nearRiver(R2, 0.4, 4, 5, 18) || nearRiver(R, 0.3, 6, 4, 24); if (p) extra = { cx: p.x, cz: p.z, ang: rng() * 6.28 }; }
+        else if (sp.where === 'shallows') { const q = riverPoint(R2, 0.88); p = { x: q.x, y: Math.max(-1.2, Math.min(-0.3, q.bed + 0.4)), z: q.z }; P.placed.push(p); }
+        else if (sp.where === 'shore') {
+            p = spot(main.x, main.z, main.r * 0.6, main.r * 1.2, 0.4, 3.5, 3.5, 26) || nearRiver(R2, 0.4, 4, 6, 24) || spot(main.x, main.z, 10, main.r * 1.2, 0.4, 8, 5, 20);
+            if (p) extra = { cx: p.x, cz: p.z, ang: rng() * 6.28 };
+        }
+        add(sp, p, 'impact', 1, { ...extra, hidden: true });
+    }
+    const ball = sites.filter((s) => s.ball);
+    const ballSite = sites.find((s) => s.id === 'baitball');
+    const fireball = sites.find((s) => s.id === 'fireball');
+
+    let ballT0 = null, impactT0 = null;
+    const acts = [
+        { phase: 'lagoon', era: 0, title: 'The Jurassic Seas', label: 'Photograph the hunt at the bait ball', caption: CAPTIONS.lagoon, need: 6, time: 330, sites: 'lagoon', then: 'jump',
+            objective: (s) => (!s.entry('baitball') ? null : s.actEntries().length >= 5 ? 'One more for the Field Journal' : null),
+            done: (s) => !!s.entry('baitball'), onStart: (s) => { ballT0 = s.t; } },
+        { phase: 'cretaceous', era: 1, title: 'The Last Dinosaurs', label: 'Photograph the life of the coastal plain', caption: CAPTIONS.cretaceous, need: 5, time: 330, sites: 'cretaceous', then: 'next' },
+        { phase: 'impact', era: 1, title: 'The Impact', label: 'Photograph the survivors before the sky is too hot', caption: CAPTIONS.impact, need: 3, time: 260, sites: 'impact', then: 'portal',
+            onStart: (s) => {
+                impactT0 = s.t;
+                for (const q of s.allSites) if (q.set === 'impact') q.hidden = false;
+                s.debrisCd = 5;
+                s.emit('chicxulub', fireball ? { x: fireball.x, y: fireball.y, z: fireball.z } : {});
+            } },
+    ];
+
+    const sim = createDaySim(seed, {
+        day: 5, world, captions: CAPTIONS, acts, sites,
+        species: LAGOON_5A.length + CRET_5B.length + IMPACT_5C.length,
+        era0Level: 'day5a', era1Level: 'day5b',
+        stars: { two: [12, 2], three: [14, 2.4] },
+        hintName: (s) => hint(s),
+        emptyWhy: (s) => emptyWhy(s),
+        debrisEvery: (s) => (s.phase === 'impact' ? DAY5.debrisEvery * (1 - 0.4 * s.heat) : 1e9),
+        aimed: (s) => (s.phase === 'impact' ? 0.25 : 0),
+        step: (s, dt) => step(s, dt),
+        gauge: (s) => gauge(s),
+        yearsAgo: (s) => (s.era === 0 ? 'About 150 million years ago' : 'About 68 million years ago'),
+        toasts: (s) => toasts(s),
+        ambient: (s, site) => (site.glow ? 1 : s.phase === 'impact' ? 1 - 0.35 * s.heat : 1),
+    });
+    sim.ball = 1; // the bait ball's size, 1 -> 0
+    sim.heat = 0; // the sky's heat in the impact act, 0 -> 1
+    sim.ballPath = ballPath;
+    sim.main = main;
+    sim.botCruise = 24;
+
+    function hint(s) {
+        const dir = (x, z) => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][((Math.round(Math.atan2(x, -z) / (Math.PI / 4)) % 8) + 8) % 8];
+        if (s.where === 'ball') return 'out in the open sea, drifting';
+        if (s.where === 'horizon') return 'in the sky over the far sea';
+        if (s.where === 'island' || s.where === 'lagoon') return `on an island, ${dir(s.x, s.z)} of the middle`;
+        if (s.where === 'shelf') return `in the shallow sea round an island, ${dir(s.x, s.z)} of the middle`;
+        if (s.where === 'open') return `in the open sea, ${dir(s.x, s.z)} of the middle`;
+        if (s.where === 'bank' || s.where === 'shallows') return `by a river, ${dir(s.x, s.z)} of the middle`;
+        return `on the land, ${dir(s.x, s.z)} of the middle`;
+    }
+
+    function step(s, dt) {
+        const c = s.craft;
+        s.hot = false;
+        // ---------- the bait ball: drifts round its loop, shrinking ----------
+        if (s.phase === 'lagoon' && ballT0 != null && s.ball > 0) {
+            s.ball = Math.max(0, 1 - (s.t - ballT0) / DAY5.ballTime);
+            const pts = ballPath.pts, A = pts[ballPath.seg % pts.length], B = pts[(ballPath.seg + 1) % pts.length];
+            const L = Math.max(1, Math.hypot(B.x - A.x, B.z - A.z));
+            ballPath.k += (DAY5.ballSpeed * dt) / L;
+            if (ballPath.k >= 1) { ballPath.k -= 1; ballPath.seg++; }
+            const bx = A.x + (B.x - A.x) * ballPath.k, bz = A.z + (B.z - A.z) * ballPath.k;
+            ballPath.dx = (B.x - A.x) / L; ballPath.dz = (B.z - A.z) / L;
+            for (const q of ball) {
+                if (q.id === 'baitball') { q.x = bx; q.z = bz; q.y = -2.2; }
+                if (q.id === 'ichthyosaur') { const a = s.t * 0.5; q.x = bx + Math.cos(a) * 9; q.z = bz + Math.sin(a) * 9; q.y = -4; }
+                if (q.id === 'rhamphorhynchus') { const a = -s.t * 0.4; q.x = bx + Math.cos(a) * 7; q.z = bz + Math.sin(a) * 7; q.y = 4 + Math.abs(Math.sin(s.t * 0.7)) * 5; }
+            }
+            if (s.ball <= 0) {
+                for (const q of ball) { q.gone = true; s.emit('ballGone', { id: q.id }); }
+                if (!s.entry('baitball') && !s.dead) s.finish(false, 'ball');
+            }
+        }
+        // ---------- the moving life ----------
+        for (const q of sites) {
+            if (q.cx == null) continue;
+            const sea = q.where === 'open';
+            const sp = sea ? 0.05 : q.id === 'archaeopteryx' || q.id === 'compsognathus' || q.id === 'bird' ? 0.09 : q.id === 'tyrannosaurus' ? 0.045 : 0.03;
+            const rr = sea ? 14 : q.where === 'island' || q.id === 'bird' ? 4 : q.where === 'bank' ? 5 : 10;
+            q.ang += dt * sp;
+            q.x = q.cx + Math.cos(q.ang) * rr; q.z = q.cz + Math.sin(q.ang) * rr;
+            q.y = sea ? -3 : Math.max(0.2, world.height(q.x, q.z));
+        }
+        // ---------- the impact: the sky heats, then it is too hot ----------
+        if (s.phase === 'impact' && impactT0 != null) {
+            s.heat = clamp01((s.t - impactT0) / DAY5.heatTime);
+            if (!s.dead && c.y > world.height(c.x, c.z) + 45 && s.heat > 0.3) { s.hurt(DAY5.heatHurt * s.heat * dt, 'heat'); s.hot = true; }
+            if (s.heat >= 1 && !s.dead) s.finish(false, 'heat');
+        }
+    }
+    function gauge(s) {
+        if (s.phase === 'lagoon') return { label: 'Bait ball', value: s.ball, color: '#7dd3fc', note: s.ball > 0.5 ? 'the hunt is on' : s.ball > 0.2 ? 'shrinking fast' : 'almost gone' };
+        if (s.phase === 'impact') return { label: 'Sky heat', value: s.heat, color: '#fb923c', note: s.heat < 0.3 ? 'debris falling' : s.heat < 0.7 ? 'fly low: the sky is hot' : 'nearly too hot to fly' };
+        return null;
+    }
+    function toasts(s) {
+        const out = [];
+        if (s.phase === 'lagoon' && s.ball < 0.25 && !s.entry('baitball')) out.push({ kind: 'warn', text: 'The bait ball is nearly gone' });
+        if (s.hot) out.push({ kind: 'bad', text: 'The sky is hot up here: fly low' });
+        if (s.phase === 'impact' && s.phaseT < 12) out.push({ kind: 'warn', text: 'Debris incoming: dodge the warning rings' });
+        return out;
+    }
+    function emptyWhy(s) {
+        if (s.phase === 'lagoon' && s.ball <= 0) return 'The bait ball is gone: the hunters have moved on';
+        return '';
+    }
+
+    sim.start();
     return sim;
 }
 
-// A simple scripted player. Sea: chase the richest near swarm, dash into
-// it, swerve from predators. Air: skim swarms, rest in updrafts when tired.
-// Crisis: head for the shelter (the bot knows where it is), dodge debris.
+// ---------- the bot ----------
+// The bait ball first (it will not wait), then the rest nearest-first; in
+// the impact it keeps low out of the hot sky.
 export function day5Bot(sim) {
-    const me = sim.player;
-    let mx = 0, mz = 0, action = false;
-    const toward = (x, z, w = 1) => { const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz); if (d > 0.01) { mx += dx / d * w; mz += dz / d * w; } return d; };
-    const bestSchool = () => {
-        let best = null, bv = -1;
-        for (const s of sim.schools) {
-            if (s.count < 3) continue;
-            let v = s.count / (Math.hypot(s.x - me.x, s.z - me.z) + 8);
-            for (const p of sim.predators) if (Math.hypot(p.x - s.x, p.z - s.z) < 12) v *= 0.2;
-            if (v > bv) { bv = v; best = s; }
+    return dayBot(sim, (s, b) => {
+        const c = s.craft;
+        if (s.hot) return avoidTerrain(s, { mx: 0, my: 0.3, climb: -1, camera: false, boost: false, sonar: false, light: false });
+        if (c.framing) return null;
+        if (s.phase === 'lagoon') {
+            const left = ['baitball', 'ichthyosaur', 'rhamphorhynchus'].map((id) => s.allSites.find((q) => q.id === id)).filter((q) => q && !q.gone && !(s.entry(q.id) && s.entry(q.id).stars >= 2));
+            if (left[0] && (!b.target || !b.target.ball || b.target.gone || (s.entry(b.target.id) && s.entry(b.target.id).stars >= 2)) && !(b.skip && b.skip.has(left[0].id))) { b.target = left[0]; b.tries = 0; b.spot = null; b.spotAt = null; }
         }
-        return best;
-    };
-    if (sim.phase === 'flourish' && sim.stage === 'sea') {
-        const s = bestSchool();
-        if (s) { const d = toward(s.x, s.z); action = d < s.r + 4 && me.dashCd <= 0 && (sim.t * 60 | 0) % 2 === 0; }
-        for (const p of sim.predators) {
-            const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz);
-            if (d < 14 && d > 0.01) { const w = 3 * (14 - d) / 14; mx += dx / d * w; mz += dz / d * w; }
-        }
-        // keep off the edges
-        if (me.x > DAY5.xEast - 8) mx -= 1;
-        if (Math.abs(me.z) > DAY5.zHalf - 8) mz -= Math.sign(me.z);
-    } else if (sim.phase === 'flourish') {
-        const tired = sim.survival < 0.45;
-        if (tired || me.inUpdraft && sim.survival < 0.8) {
-            let u = sim.updrafts[0], bd = 1e9;
-            for (const x of sim.updrafts) { const d = Math.hypot(x.x - me.x, x.z - me.z); if (d < bd) { bd = d; u = x; } }
-            toward(u.x, u.z, bd > 2 ? 1 : bd / 2);
-        } else {
-            const s = bestSchool();
-            if (s) { const d = toward(s.x, s.z); action = d < s.r + 3 && me.h > 0.03; }
-        }
-    } else {
-        const sh = sim.shelter;
-        const d = toward(sh.x, sh.z, 1);
-        action = d < 10;
-        for (const b of sim.debris) {
-            const dx = me.x - b.x, dz = me.z - b.z, dd = Math.hypot(dx, dz);
-            if (dd < 4 && dd > 0.01 && d > 6) { mx += dx / dd * 1.5; mz += dz / dd * 1.5; }
-        }
-    }
-    return { mx, my: -mz, action };
+        return null;
+    });
 }

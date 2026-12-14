@@ -41,7 +41,7 @@
 
             <p v-if="flying" class="absolute left-1/2 -translate-x-1/2 bottom-12 z-10 pointer-events-none rounded bg-slate-950/70 px-3 py-1 text-sm text-cyan-100">Travelling to Day {{ flying.day }}&hellip;</p>
 
-            <!-- a level's intro card: the day's row from the preprint's table -->
+            <!-- a level's intro card: the day's row of the table -->
             <section v-if="intro" role="dialog" :aria-label="`Day ${intro.day}: ${intro.title}`" class="absolute z-30 left-2 right-2 bottom-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:w-[30rem] max-h-[calc(100%-1rem)] overflow-y-auto rounded border bg-slate-950/95 p-3 sm:p-4 text-[0.78rem] sm:text-sm leading-snug shadow-xl" :style="{ borderColor: intro.data.color }">
                 <button class="absolute top-1.5 right-2 text-slate-300 hover:text-white text-lg leading-none px-1" aria-label="Close" @click.stop="intro = null">&times;</button>
                 <p class="text-[0.65rem] font-mono tracking-widest" :style="{ color: intro.data.color }">DAY {{ intro.day }} &middot; GENESIS {{ intro.data.ref }}</p>
@@ -58,18 +58,10 @@
                         You pilot a time-travel craft to this day's Earth and fill the Field Journal. One rule: <strong class="text-amber-200">observe, don't change history</strong>; disturbing life costs points.
                     </p>
                     <p v-if="!unlocked(intro)" class="mt-1 text-amber-300">Complete 1-A first to open this part.</p>
-                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: up = climb, down = dive, sideways = turn. Buttons: Fast / Slow, camera (hold to frame, release to shoot), boost, sonar, ' + (intro.day === 2 ? 'climb (a steady climb until you push down).' : 'lamp.') : 'Mouse: the craft flies toward the pointer; hold the button to frame, release to shoot. Keys: W/S nose up/down, A/D turn, R/F or wheel throttle, Space camera, Shift boost, C sonar, ' + (intro.day === 2 ? 'V climb hold' : 'L lamp') + ', G mouse flight on/off, Esc pause.' }}</span>
+                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: up = climb, down = dive, sideways = turn. Buttons: Fast / Slow, camera (hold to frame, release to shoot), boost, sonar' + (introClimb ? ', climb (a steady climb until you push down).' : introLamp ? ', lamp.' : '.') : 'Mouse: the craft flies toward the pointer; hold the button to frame, release to shoot. Keys: W/S nose up/down, A/D turn, R/F or wheel throttle, Space camera, Shift boost, C sonar' + (introClimb ? ', V climb hold' : introLamp ? ', L lamp' : '') + ', G mouse flight on/off, Esc pause.' }}</span>
                 </template>
-                <p v-else-if="intro.playable" class="mt-2 text-cyan-100">
-                    <strong class="text-emerald-300">{{ intro.flourishLabel }}</strong> while conditions are good, then survive <strong class="text-red-300">{{ intro.crisisLabel }}</strong>.
-                    <span class="block text-slate-400 mt-0.5">{{ isTouch ? 'Joystick: move. Button: act.' : 'WASD / arrows or hold the mouse: move. Space: act. Esc: pause.' }}</span>
-                </p>
-                <p v-else class="mt-2 text-slate-300">This day's level is coming in a later update. Days 1, 2 and 5 are playable now.</p>
+                <p v-else class="mt-2 text-slate-300">This day's level is coming in a later update.</p>
                 <p class="mt-1.5 text-amber-200/90">A game inspired by the six days; scenes are stylized.</p>
-                <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <a :href="preprint.url" target="_blank" rel="noopener" class="rounded border border-cyan-300/60 px-2 py-0.5 text-cyan-200 hover:bg-cyan-900/50">Read the preprint &#8599;</a>
-                    <span class="text-slate-500 text-[0.68rem] sm:text-xs">{{ preprint.credit }}</span>
-                </p>
                 <div class="mt-3 flex items-center gap-2">
                     <button v-if="unlocked(intro)" class="ctl on big" @click.stop="begin(intro)">Begin</button>
                     <button v-for="o in siblings(intro)" :key="o.id" class="ctl big" :class="unlocked(o) ? '' : 'opacity-60'" @click.stop="intro = o">{{ o.day }}-{{ o.part }}</button>
@@ -172,9 +164,7 @@
         </div>
 
         <!-- a level being played -->
-        <flight-play v-if="playing && playing.kind === 'flight'" :key="'f' + playKey" :level="playing" :sound="sound" :muted="muted"
-            @exit="exitLevel" @retry="playKey++" @next="nextLevel" @toggle-mute="toggleMute" />
-        <level-play v-else-if="playing" :key="playKey" :level="playing" :sound="sound" :muted="muted"
+        <flight-play v-if="playing" :key="'f' + playKey" :level="playing" :sound="sound" :muted="muted"
             @exit="exitLevel" @retry="playKey++" @next="nextLevel" @toggle-mute="toggleMute" />
     </div>
 </template>
@@ -183,7 +173,6 @@
 import { markRaw } from 'vue';
 import { createGame } from './sixDays/game.js';
 import { createSound } from './sixDays/sound.js';
-import LevelPlay from './sixDays/LevelPlay.vue';
 import FlightPlay from './sixDays/FlightPlay.vue';
 import LEVELS, { levelById, loadProgress, levelsOfDay, isUnlocked } from './sixDays/survival/levels.js';
 import { EPOCHS, EXTINCTIONS, DAYS, PREPRINT, TICKS, daySpans, uOf, formatShort } from './sixDays/timeline.js';
@@ -192,7 +181,7 @@ const MINOR_TICKS = new Set([4e9, 2e9, 500e6, 200e6, 50e6, 20e6]);
 
 export default {
     name: "SixDays",
-    components: { LevelPlay, FlightPlay },
+    components: { FlightPlay },
     data() {
         return {
             mode: 'map', // 'map': the levels; 'explore': the free timeline
@@ -222,6 +211,8 @@ export default {
         this.ticks = TICKS.map((T) => ({ T, u: uOf(T), label: formatShort(T), minor: MINOR_TICKS.has(T) }));
     },
     computed: {
+        introLamp() { const c = this.intro && this.intro.controls; return !(c && c.lamp === false); },
+        introClimb() { const c = this.intro && this.intro.controls; return !!(c && c.climbHold); },
         epoch() { return EPOCHS[this.hud.epoch]; },
         extinction() { return EXTINCTIONS[Math.max(0, this.hud.cue)]; },
         openDay() { return this.mode === 'explore' && this.openDayIdx >= 0 && this.showDays ? DAYS[this.openDayIdx] : null; },

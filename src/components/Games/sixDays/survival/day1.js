@@ -27,8 +27,8 @@ export const DAY1 = {
 
 const CAPTIONS = {
     explore: 'Find and photograph the vent life in the dark. Observe, don\'t change history: do not touch it.',
-    clearing: 'The Great Clearing: the haze is breaking up and light is reaching the waters (the preprint\'s hypothesis). Keep flying.',
-    light: 'The haze has broken: light reaches the waters (the preprint\'s hypothesis). Photograph the surface life reacting to it.',
+    clearing: 'The Great Clearing: the haze is breaking up and light is reaching the waters (a hypothesis). Keep flying.',
+    light: 'The haze has broken: light reaches the waters (a hypothesis). Photograph the surface life reacting to it.',
     crisis: 'Adaptation crisis of near-surface life (hypothesis): photograph which colonies retreat and last, and which bleach out.',
     sun: 'Climb through the breaking clouds and photograph the Sun.',
     portal: 'The first photo of the Sun is in the Field Journal. A time portal opened above the clouds: fly through it.',
