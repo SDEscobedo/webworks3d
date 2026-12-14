@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 
 const BASE = process.argv[2] || 'http://localhost:5173';
 const GAME = process.argv[3] || 'asteroid-miner';
-const OUT = resolve(dirname(fileURLToPath(import.meta.url)), `../public/games/${GAME}-cover.webp`);
+const OUT = process.env.COVER_OUT ? resolve(process.env.COVER_OUT) : resolve(dirname(fileURLToPath(import.meta.url)), `../public/games/${GAME}-cover.webp`);
 const PORT = 9400 + Math.floor(Math.random() * 400);
 const W = 1200, H = 750;
 const profile = `${tmpdir()}/render-game-cover-${process.pid}`;
