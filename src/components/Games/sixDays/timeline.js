@@ -3,25 +3,26 @@
 // check it in Node.
 //
 // Time is T, in years before present (0 = today). The scrubber position is
-// u in [0, 1] on a logarithmic axis of (T + T_OFFSET): u = 0 at 4.5 Ga,
-// u = 1 today. The 1,000-year offset lets the axis reach the present
-// exactly; for anything older than ~10 ka it is a plain log axis.
+// u in [0, 1] on a logarithmic axis of T: u = 0 at 4.5 Ga, u = 1 at the end
+// of day 6 (the end of the last glacial period, 11.7 ka). The axis stops
+// there: on a log axis the last 11,700 years would take a sixth of the
+// width and squeeze the six days. Anything younger sits at u = 1.
 
 export const T_MAX = 4.5e9;
-export const T_OFFSET = 1e3;
-const L_MAX = Math.log10(T_MAX + T_OFFSET);
-const L_MIN = Math.log10(T_OFFSET);
+export const T_END = 11.7e3; // the end of day 6's closing crisis (LAST_GLACIAL.to)
+const L_MAX = Math.log10(T_MAX);
+const L_MIN = Math.log10(T_END);
 
 export const clamp01 = (x) => Math.min(1, Math.max(0, x));
 
 export function uOf(T) {
-    const t = Math.min(Math.max(+T || 0, 0), T_MAX);
-    return clamp01((L_MAX - Math.log10(t + T_OFFSET)) / (L_MAX - L_MIN));
+    const t = Math.min(Math.max(+T || 0, T_END), T_MAX);
+    return clamp01((L_MAX - Math.log10(t)) / (L_MAX - L_MIN));
 }
 
 export function tOf(u) {
     const x = clamp01(+u || 0);
-    return Math.max(0, Math.pow(10, L_MAX - x * (L_MAX - L_MIN)) - T_OFFSET);
+    return x >= 1 ? T_END : Math.pow(10, L_MAX - x * (L_MAX - L_MIN));
 }
 
 const GA = 1e9, MA = 1e6, KA = 1e3;
@@ -44,7 +45,7 @@ export function formatShort(T) {
     return `${+(T / KA).toFixed(2)} ka`;
 }
 
-export const TICKS = [4e9, 2e9, 1e9, 500e6, 200e6, 100e6, 50e6, 20e6, 10e6, 1e6, 100e3, 10e3, 0];
+export const TICKS = [4e9, 2e9, 1e9, 500e6, 200e6, 100e6, 50e6, 20e6, 10e6, 1e6, 100e3, T_END];
 
 // ---------- epochs (contiguous, oldest first; ICS boundaries) ----------
 export const EPOCHS = [
@@ -273,7 +274,6 @@ export const KEYFRAMES_RAW = [
     { T: 26e3, iceN: 45, seaN: 55, iceS: 60, seaS: 55, sea: 0.38, green: 0.65 },
     { T: 19e3 },
     { T: 11.7e3, iceN: 66, seaN: 72, iceS: 64, seaS: 62, sea: 0.5, green: 0.85 },
-    { T: 0 },
 ];
 
 export const NUMERIC_KEYS = ['landScale', 'sea', 'magma', 'haze', 'atmoK', 'green', 'iceN', 'iceS', 'seaN', 'seaS', 'clouds'];

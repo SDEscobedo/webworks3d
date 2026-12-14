@@ -23,10 +23,11 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
 // ---------- log-time mapping ----------
 ok('u(4.5 Ga) = 0', M.uOf(4.5e9) === 0);
-ok('u(today) = 1', M.uOf(0) === 1);
+ok('u(end of day 6, 11.7 ka) = 1', M.uOf(11.7e3) === 1);
+ok('younger than 11.7 ka sits at the end', M.uOf(0) === 1 && M.uOf(1000) === 1);
 ok('t(0) = 4.5 Ga', near(M.tOf(0), 4.5e9, 1e-3), String(M.tOf(0)));
-ok('t(1) = 0', near(M.tOf(1), 0, 1e-9), String(M.tOf(1)));
-for (const T of [4.5e9, 4e9, 2.4e9, 1e9, 541e6, 252e6, 66e6, 1e6, 26e3, 11.7e3, 1000, 100, 1, 0]) {
+ok('t(1) = 11.7 ka', near(M.tOf(1), 11.7e3, 1e-6), String(M.tOf(1)));
+for (const T of [4.5e9, 4e9, 2.4e9, 1e9, 541e6, 252e6, 66e6, 1e6, 26e3, 11.7e3]) {
     const back = M.tOf(M.uOf(T));
     ok(`round trip T=${T}`, Math.abs(back - T) <= Math.max(1e-6, T * 1e-9), `got ${back}`);
 }
@@ -37,7 +38,7 @@ for (let k = 0; k <= 1000; k++) {
 let mono = true;
 for (let k = 1; k <= 1000; k++) if (!(M.tOf(k / 1000) < M.tOf((k - 1) / 1000))) mono = false;
 ok('t(u) strictly decreasing', mono);
-// log axis: equal ratios give equal steps (well above the 1 ka offset)
+// log axis: equal ratios give equal steps
 ok('log axis', near(M.uOf(1e6) - M.uOf(1e7), M.uOf(1e8) - M.uOf(1e9), 1e-4));
 
 // ---------- epochs ----------
@@ -105,7 +106,7 @@ ok('dayAt', M.dayAt(4.4e9) === 0 && M.dayAt(3e9) === 1 && M.dayAt(1e9) === 2 && 
 
 // ---------- keyframes ----------
 const K = M.KEYFRAMES;
-ok('keyframes cover the axis', K[0].T === 4.5e9 && K[K.length - 1].T === 0);
+ok('keyframes cover the axis', K[0].T === 4.5e9 && K[K.length - 1].T === M.T_END);
 K.forEach((k, i) => {
     if (i > 0) ok(`keyframe ${k.T} ordered`, k.T < K[i - 1].T && k.u > K[i - 1].u);
     for (const key of M.NUMERIC_KEYS) ok(`keyframe ${k.T} ${key} finite`, Number.isFinite(k[key]));
@@ -143,7 +144,7 @@ for (let k = 1; k <= 20000; k++) worst = Math.max(worst, maxDiff(M.stateAt((k - 
 ok('no jumps on a 20,000-step sweep', worst < 0.2, worst.toFixed(3));
 const s0 = M.stateAt(M.uOf(2.3e9));
 ok('2.3 Ga is a snowball', s0.iceN < 10 && s0.seaN < 10);
-ok('today has no haze', M.stateAt(1).haze < 0.05);
+ok('the end of the axis has no haze', M.stateAt(1).haze < 0.05);
 ok('Devonian greening', M.stateAt(M.uOf(450e6)).green < M.stateAt(M.uOf(360e6)).green);
 ok('LGM ice reaches 45 deg', near(M.stateAt(M.uOf(22e3)).iceN, 45, 1e-9));
 
