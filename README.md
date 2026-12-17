@@ -9,7 +9,7 @@ Random Three.js models and other web 3d experiments.
 ![TailwindCSS](https://img.shields.io/badge/tailwindcss-%2338B2AC.svg?style=for-the-badge&logo=tailwind-css&logoColor=white)
 ![Threejs](https://img.shields.io/badge/threejs-black?style=for-the-badge&logo=three.js&logoColor=white)
 
-[Live site](https://webworks3d.netlify.app/)
+[Live site](https://webworks3d.sdescobedo.com/)
 
 ## How to use
 Clone the repo
