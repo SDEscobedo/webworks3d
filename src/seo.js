@@ -45,7 +45,9 @@ export const pages = [
 ]
 
 export function pageFor(path) {
-    return pages.find((p) => p.path === path) || { ...home, path }
+    // the router matches paths without regard to case, so do the same here
+    const page = pages.find((p) => p.path.toLowerCase() === path.toLowerCase())
+    return page || { ...home, path }
 }
 
 const abs = (p) => SITE_URL + p
