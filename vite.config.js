@@ -26,10 +26,20 @@ function seoPages() {
       const rules = []
       for (const page of pages) {
         if (page.path === '/') continue
-        const file = `${page.path}.html`
+        // TEMP experiment: how Netlify serves each layout
+        const name = page.path.split('/').pop()
+        const V = {
+          OrbitSlinger: [`${page.path}.html`, true, ''],
+          SixDays: [`/_pages/${name}.html`, true, ''],
+          LightClock: [`${page.path}/index.html`, true, ''],
+          Ascent: [`${page.path}/index.html`, false, ''],
+          SwarmHarvest: [`/_pages/${name}.htm`, true, ''],
+          PeerReview: [`/_pages/${name}.html`, true, '!'],
+        }[name] || [`${page.path}.html`, true, '']
+        const [file, rule, force] = V
         mkdirSync(dirname(resolve(outDir, `.${file}`)), { recursive: true })
         writeFileSync(resolve(outDir, `.${file}`), indexHtml.replace(re, block(page)))
-        rules.push(`${page.path} ${file} 200`)
+        if (rule) rules.push(`${page.path} ${file} 200${force}`)
       }
       const redirects = readFileSync(resolve(outDir, '_redirects'), 'utf8')
       writeFileSync(resolve(outDir, '_redirects'), `${rules.join('\n')}\n${redirects}`)
