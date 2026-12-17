@@ -7,7 +7,7 @@ import { pages, renderHead, SITE_URL } from './src/seo.js'
 // Writes each page's title, description and share-preview tags into the HTML,
 // so search engines and link previews see them without running JavaScript:
 // - index.html gets the landing page's tags (dev and build)
-// - the build adds g/<Game>.html (and other pages) with that page's tags,
+// - the build adds _pages/g-<Game>.html (and other pages) with that page's tags,
 //   a _redirects rule for each, sitemap.xml, and keeps the SPA fallback last
 function seoPages() {
   const START = '<!-- seo:start -->', END = '<!-- seo:end -->'
@@ -26,7 +26,10 @@ function seoPages() {
       const rules = []
       for (const page of pages) {
         if (page.path === '/') continue
-        const file = `${page.path}.html`
+        // Kept apart from the page's own path: when a file matches the address
+        // (g/SixDays.html for /g/SixDays), Netlify redirects to a lowercase
+        // address (/g/sixdays). Under /_pages/ only the rewrite rule serves it.
+        const file = `/_pages/${page.path.slice(1).replace(/\//g, '-')}.html`
         mkdirSync(dirname(resolve(outDir, `.${file}`)), { recursive: true })
         writeFileSync(resolve(outDir, `.${file}`), indexHtml.replace(re, block(page)))
         rules.push(`${page.path} ${file} 200`)
