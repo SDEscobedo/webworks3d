@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { applyHead } from './seo.js'
 
 // routes
 const routes = [
@@ -64,5 +65,8 @@ const router = createRouter({
     history: createWebHistory(),
     routes,
 });
+
+// Each page's title, description and share tags (see src/seo.js)
+router.afterEach((to) => applyHead(to.path));
 
 export default router
