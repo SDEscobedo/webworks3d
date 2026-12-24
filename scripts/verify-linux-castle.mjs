@@ -5,7 +5,6 @@ import { chromium, devices } from 'playwright'
 import { byId, halls, stops, tour } from '../src/components/Games/linuxCastle/guide.mjs'
 import { blocked, bounds, clearSegment, floorHeight, nav, roomAt, routeBetween } from '../src/components/Games/linuxCastle/level.mjs'
 import { walkRoute } from '../src/components/Games/linuxCastle/navigation.mjs'
-import { trials } from '../src/components/Games/linuxCastle/trials.mjs'
 
 const expected = [
     'town', 'gate', 'scheduler', 'process', 'memory', 'vfs', 'block', 'drivers',
@@ -61,15 +60,6 @@ for (const hall of halls) {
         assert.ok(clearSegment(hall.station, aisle) && clearSegment(aisle, reading), `Blocked exhibit in ${hall.id}`)
     }
 }
-for (const stop of stops) {
-    const trial = trials[stop.id]
-    assert.ok(trial, `${stop.id} needs a seal trial`)
-    assert.equal(trial.options.length, 3)
-    assert.equal(new Set(trial.options).size, 3, `${stop.id} trial repeats an option`)
-    assert.ok(trial.answer >= 0 && trial.answer < 3 && trial.question && trial.why)
-}
-assert.equal(Object.keys(trials).length, stops.length)
-assert.ok(new Set(stops.map(stop => trials[stop.id].answer)).size > 1, 'Right answers should not always sit in the same place')
 assert.ok(floorHeight(31, byId.network.z) > 4)
 assert.ok(floorHeight(-24, byId.memory.z) < -1)
 assert.ok(floorHeight(-24, byId.arch.z) < -2)
@@ -182,19 +172,7 @@ try {
     await pose(desktop, { x: -12, z: 0, yaw: Math.PI })
     await desktop.keyboard.press('KeyE')
     await desktop.getByRole('heading', { name: 'Process scheduler' }).waitFor()
-    const schedulerTrial = trials.scheduler
-    const trialBox = desktop.getByRole('region', { name: 'Seal trial' })
-    await trialBox.getByRole('button', { name: schedulerTrial.options[(schedulerTrial.answer + 1) % 3], exact: true }).click()
-    await trialBox.getByText('Not quite').waitFor()
-    assert.equal((await state(desktop)).seals.scheduler, undefined)
-    await trialBox.getByRole('button', { name: schedulerTrial.options[schedulerTrial.answer], exact: true }).click()
-    await trialBox.getByText('Silver seal earned').waitFor()
-    assert.equal((await state(desktop)).seals.scheduler, 'silver')
-    await capture(desktop, 'trial')
     await desktop.keyboard.press('Escape')
-    await pose(desktop, { x: -4.5, z: 0, yaw: Math.PI / 2, y: 3.2, pitch: .16 })
-    await desktop.waitForTimeout(700)
-    await capture(desktop, 'medallion')
 
     await pose(desktop, { x: -12, z: -20.42, yaw: 1.63, y: 2.14, pitch: -.12 })
     await capture(desktop, 'memory')
@@ -207,7 +185,6 @@ try {
 
     await desktop.reload()
     await desktop.waitForFunction(() => !!window.__linuxCastle)
-    assert.equal((await state(desktop)).seals.scheduler, 'silver', 'Seals should survive a reload')
     await desktop.getByRole('button', { name: 'Take the guided tour' }).click()
     for (const [index, id] of tour.entries()) {
         // Advance the same walk and door simulation without drawing each intermediate frame.
@@ -215,19 +192,11 @@ try {
         const dialog = desktop.getByRole('dialog')
         await dialog.getByRole('heading', { name: byId[id].subsystem, exact: true }).waitFor()
         assert.ok((await state(desktop)).visited.includes(id))
-        if (id !== 'scheduler') {
-            await dialog.getByRole('button', { name: trials[id].options[trials[id].answer], exact: true }).click()
-            await dialog.getByText('Gold seal earned').waitFor()
-        }
         if (index < tour.length - 1) await dialog.getByRole('button', { name: /^Walk to / }).click()
     }
-    assert.equal(Object.keys((await state(desktop)).seals).length, tour.length)
     await desktop.getByRole('button', { name: 'Finish tour' }).click()
     await desktop.getByRole('button', { name: '18/18 Visited' }).click()
-    await desktop.getByRole('heading', { name: 'Keeper of the Kernel' }).waitFor()
-    await desktop.getByText('17 gold on the first try').waitFor()
-    await capture(desktop, 'ledger')
-    await desktop.close()
+    await desktop.getByRole('heading', { name: 'Castle Surveyor' }).waitFor()
 
     const phone = await browser.newPage({ ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, deviceScaleFactor: 1 })
     watch(phone)
