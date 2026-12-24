@@ -17,63 +17,108 @@ function randomGenerator() {
     return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
 }
 
-function surfaceTexture(kind) {
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 256
-    const ctx = canvas.getContext('2d')
-    const rng = randomGenerator()
-    ctx.fillStyle = kind === 'stone' ? '#8e8070' : '#8d8174'
-    ctx.fillRect(0, 0, 256, 256)
-    const rows = kind === 'stone' ? 8 : 5
-    const columns = kind === 'stone' ? 4 : 5
-    const dw = 256 / columns
-    const dh = 256 / rows
-    for (let row = 0; row < rows; row++) for (let col = -1; col < columns; col++) {
-        const x = col * dw + (row % 2) * dw / 2
-        const y = row * dh
-        const shade = 190 + rng() * 53
-        ctx.fillStyle = `rgb(${shade},${shade * .969},${shade * .921})`
-        ctx.fillRect(x + 1, y + 1, dw - 2, dh - 2)
-        ctx.fillStyle = '#ffffff39'
-        ctx.fillRect(x + 1, y + 1, dw - 2, 2)
-        ctx.fillStyle = '#32201944'
-        ctx.fillRect(x + 1, y + dh - 3, dw - 2, 2)
-    }
-    for (let i = 0; i < 11500; i++) {
-        ctx.fillStyle = rng() > .5 ? '#39251416' : '#fffce71d'
-        ctx.fillRect(rng() * 256, rng() * 256, 1 + rng() * 3, 1)
-    }
-    const texture = new THREE.CanvasTexture(canvas)
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping
-    texture.anisotropy = 4
-    return texture
-}
+// Each surface uses a scanned CC0 set from Poly Haven, prepared by scripts/fetch-castle-textures.py
+// (sources in public/games/linux-castle/textures/SOURCES.md): albedo, a normal map, and an
+// ORM map (occlusion, roughness, metalness). Tile sizes are the scans' real-world sizes in metres.
+const textureRoot = '/games/linux-castle/textures/'
+const tileSize = { stone: 3, flags: 2.24, roof: 3, wood: 1.5, ground: 3 }
+const textureCache = new Map()
 
-function masonry(kind) {
-    const material = new THREE.MeshLambertMaterial({ map: surfaceTexture(kind) })
+function surfaceMaterial(kind, phone, renderer, envMap, round = false) {
+    const loader = new THREE.TextureLoader()
+    const anisotropy = phone ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy())
+    const load = (map, srgb) => {
+        const url = `${textureRoot}${kind}-${map}.webp`
+        if (textureCache.has(url)) return textureCache.get(url)
+        const texture = loader.load(url)
+        textureCache.set(url, texture)
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+        // Only the albedo pays for anisotropic filtering; relief and roughness fade at grazing angles anyway.
+        if (srgb) {
+            texture.anisotropy = anisotropy
+            texture.encoding = THREE.sRGBEncoding
+        }
+        return texture
+    }
+    // Phones keep cheap per-vertex light with only the albedo (its occlusion is baked in).
+    const material = phone
+        ? new THREE.MeshLambertMaterial({ map: load('color', true) })
+        : new THREE.MeshStandardMaterial({
+            map: load('color', true),
+            normalMap: load('normal'),
+            normalScale: new THREE.Vector2(1, 1),
+            roughnessMap: load('orm'),
+            aoMap: null,
+            metalness: 0,
+            roughness: 1,
+            envMap,
+            envMapIntensity: .5,
+        })
+    if (!phone) {
+        material.aoMap = material.roughnessMap
+        material.aoMapIntensity = .85
+    }
+    // Project the maps from world position on the face's dominant axis, so stone courses
+    // stay level and the same size on every wall, whatever the box's scale.
     material.onBeforeCompile = shader => {
-        shader.vertexShader = 'varying vec3 castlePosition;\n' + shader.vertexShader
-        shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
-            vec4 castleLocal = vec4(transformed, 1.0);
+        shader.vertexShader = shader.vertexShader.replace('#include <fog_vertex>', `
+            vec4 castleWorld = vec4(transformed, 1.0);
+            vec3 castleAxis = objectNormal;
             #ifdef USE_INSTANCING
-                castleLocal = instanceMatrix * castleLocal;
+                castleWorld = instanceMatrix * castleWorld;
+                castleAxis = mat3(instanceMatrix) * castleAxis;
             #endif
-            castlePosition = (modelMatrix * castleLocal).xyz;
-            #include <project_vertex>
-        `)
-        shader.fragmentShader = 'varying vec3 castlePosition;\n' + shader.fragmentShader
-        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-            vec3 wallAxis = abs(normalize(cross(dFdx(castlePosition), dFdy(castlePosition))));
-            vec2 castleUV = wallAxis.y > .65 ? castlePosition.xz
-                : vec2(wallAxis.x > wallAxis.z ? castlePosition.z : castlePosition.x, castlePosition.y);
-            diffuseColor *= texture2D(map, castleUV / ${kind === 'stone' ? '3.2' : '4.8'});
+            castleWorld = modelMatrix * castleWorld;
+            castleAxis = abs(normalize(mat3(modelMatrix) * castleAxis));
+            vec2 castleUV = castleAxis.y > .65 ? castleWorld.xz
+                : vec2(castleAxis.x > castleAxis.z ? castleWorld.z : castleWorld.x, castleWorld.y);
+            ${round ? `
+            // Towers wrap the stone around their circumference in a whole number of tiles.
+            #ifdef USE_INSTANCING
+                if (castleAxis.y <= .65) {
+                    float castleRadius = .5 * length(instanceMatrix[0].xyz);
+                    float castleTiles = max(1., floor(6.2832 * castleRadius / ${tileSize[kind].toFixed(2)} + .5));
+                    castleUV.x = (atan(transformed.z, transformed.x) / 6.2832 + .5) * castleTiles * ${tileSize[kind].toFixed(2)};
+                }
+            #endif` : ''}
+            vUv = castleUV / ${tileSize[kind].toFixed(2)};
+            #ifdef USE_UV2
+                vUv2 = vUv;
+            #endif
+            #include <fog_vertex>
         `)
     }
-    material.customProgramCacheKey = () => kind
+    material.customProgramCacheKey = () => `${kind}-${phone ? 'phone' : 'pbr'}${round ? '-round' : ''}`
     return material
 }
 
+// A small sky-and-ground dome, prefiltered once, gives rough surfaces soft daylight reflections.
+function daylightEnvironment(renderer) {
+    const dome = new THREE.SphereGeometry(10, 32, 16)
+    const colors = []
+    const position = dome.attributes.position
+    const sky = new THREE.Color('#9fc6dc')
+    const horizon = new THREE.Color('#e4ddc9')
+    const ground = new THREE.Color('#7d7a5c')
+    const tone = new THREE.Color()
+    for (let i = 0; i < position.count; i++) {
+        const y = position.getY(i) / 10
+        if (y >= 0) tone.copy(horizon).lerp(sky, Math.pow(y, .6))
+        else tone.copy(horizon).lerp(ground, Math.min(1, -y * 3))
+        colors.push(tone.r, tone.g, tone.b)
+    }
+    dome.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    const scene = new THREE.Scene()
+    scene.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })))
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const target = pmrem.fromScene(scene, 0)
+    pmrem.dispose()
+    dome.dispose()
+    return target.texture
+}
+
 export function createCastle(canvas, phone) {
+    textureCache.clear()
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.35 : 1.6))
     renderer.outputEncoding = THREE.sRGBEncoding
@@ -84,7 +129,8 @@ export function createCastle(canvas, phone) {
     const camera = new THREE.PerspectiveCamera(phone ? 66 : 62, 1, .08, 420)
     camera.rotation.order = 'YXZ'
 
-    scene.add(new THREE.HemisphereLight('#f4efd9', '#9e877d', .73))
+    const envMap = phone ? null : daylightEnvironment(renderer)
+    scene.add(new THREE.HemisphereLight('#f4efd9', '#9e877d', phone ? .73 : .72))
     const sunlight = new THREE.DirectionalLight('#ffe3bc', .84)
     sunlight.position.set(-25, 33, 19)
     scene.add(sunlight)
@@ -111,8 +157,13 @@ export function createCastle(canvas, phone) {
     const materials = {
         plain: new THREE.MeshLambertMaterial(),
         contact: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowArt), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
-        stone: masonry('stone'),
-        tiles: masonry('tiles'),
+        stone: surfaceMaterial('stone', phone, renderer, envMap),
+        stoneRound: surfaceMaterial('stone', phone, renderer, envMap, true),
+        tiles: surfaceMaterial('flags', phone, renderer, envMap),
+        roof: surfaceMaterial('roof', phone, renderer, envMap),
+        wood: surfaceMaterial('wood', phone, renderer, envMap),
+        ground: surfaceMaterial('ground', phone, renderer, envMap),
+        metal: phone ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ metalness: .8, roughness: .38, envMap, envMapIntensity: 1 }),
         amber: new THREE.MeshBasicMaterial({ color: '#ffd48a' }),
         flame: new THREE.MeshBasicMaterial({ color: '#ffae58' }),
     }
@@ -128,7 +179,11 @@ export function createCastle(canvas, phone) {
     let zone = 'outside'
     let parent = scene
 
+    const woodTones = new Set([wood, dark, '#714732', '#6b5140', '#493c38'])
     function put(shape, x, y, z, w, h, d, color, material = 'plain', rx = 0, ry = 0, rz = 0) {
+        if (material === 'plain' && woodTones.has(color)) material = 'wood'
+        if (material === 'plain' && color === brass) material = 'metal'
+        if (material === 'stone' && shape === 'round') material = 'stoneRound'
         const key = [zone, shape, material].join('/')
         if (!batches.has(key)) batches.set(key, { zone, shape, material, items: [] })
         const batch = batches.get(key)
@@ -150,8 +205,11 @@ export function createCastle(canvas, phone) {
         put('round', x, y, z, w, h, w, color, material, rx, 0, rz)
     }
 
-    function movingMesh(shape, color, sx, sy, sz, x, y, z, owner) {
-        const mesh = new THREE.Mesh(geometries[shape], new THREE.MeshLambertMaterial({ color }))
+    function movingMesh(shape, color, sx, sy, sz, x, y, z, owner, surface) {
+        const material = surface && !phone ? materials[surface].clone() : new THREE.MeshLambertMaterial({ color })
+        material.color?.set(color)
+        if (surface) material.aoMap = null
+        const mesh = new THREE.Mesh(geometries[shape], material)
         mesh.scale.set(sx, sy, sz)
         mesh.position.set(x, y, z)
         owner.add(mesh)
@@ -253,7 +311,7 @@ export function createCastle(canvas, phone) {
         const slope = Math.atan2(rise, width / 2)
         const slant = Math.hypot(width / 2, rise)
         for (const side of [-1, 1]) {
-            box(x + side * width / 4, y + rise / 2, z, slant + .37, .19, length + .65, color, 'tiles', -side * slope)
+            box(x + side * width / 4, y + rise / 2, z, slant + .37, .19, length + .65, color, 'roof', -side * slope)
         }
         cylinder(x, y + rise, z, .19, length + .65, dark, 'plain', Math.PI / 2)
         const triangle = new THREE.Shape()
@@ -336,10 +394,10 @@ export function createCastle(canvas, phone) {
             const leaf = new THREE.Group()
             pivot.add(leaf)
             const direction = xWall ? side : -side
-            movingMesh('box', dark, r - .14, 2.12, .14, direction * (r - .14) / 2, 1.06, 0, leaf)
+            movingMesh('box', dark, r - .14, 2.12, .14, direction * (r - .14) / 2, 1.06, 0, leaf, 'wood')
             for (let i = 0; i < 5; i++) {
                 movingMesh('box', i % 2 ? wood : '#714732', (r - .18) / 5, 2.07, .045,
-                    direction * (r - .15) * (i + .5) / 5, 1.06, .075, leaf)
+                    direction * (r - .15) * (i + .5) / 5, 1.06, .075, leaf, 'wood')
             }
             for (const rail of [.45, 1.63]) movingMesh('box', '#493c38', r - .18, .075, .185, direction * (r - .14) / 2, rail, 0, leaf)
             movingMesh('round', brass, .12, .11, .16, direction * (r - .34), 1.07, .13, leaf)
@@ -350,7 +408,7 @@ export function createCastle(canvas, phone) {
 
     for (const door of doors) arch(door)
     function terrain(left, right, top, bottom) {
-        box((left + right) / 2, -.16, (top + bottom) / 2, right - left, .27, bottom - top, '#747e50')
+        box((left + right) / 2, -.16, (top + bottom) / 2, right - left, .27, bottom - top, '#86915c', 'ground')
     }
     terrain(-89, -26, -174, 64)
     terrain(-9, 89, -174, 64)
@@ -939,6 +997,8 @@ export function createCastle(canvas, phone) {
             scene.traverse(object => {
                 release(object.geometry)
                 release(object.material?.map)
+                release(object.material?.normalMap)
+                release(object.material?.roughnessMap)
                 release(object.material)
                 if (object.isInstancedMesh) object.dispose()
             })
