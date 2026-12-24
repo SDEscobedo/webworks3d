@@ -17,16 +17,21 @@ function randomGenerator() {
     return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
 }
 
-// Each surface uses a tiling set of maps made by scripts/make-castle-textures.py:
-// albedo, a normal map, and an ORM map (occlusion, roughness, metalness).
+// Each surface uses a scanned CC0 set from Poly Haven, prepared by scripts/fetch-castle-textures.py
+// (sources in public/games/linux-castle/textures/SOURCES.md): albedo, a normal map, and an
+// ORM map (occlusion, roughness, metalness). Tile sizes are the scans' real-world sizes in metres.
 const textureRoot = '/games/linux-castle/textures/'
-const tileSize = { stone: 3.2, flags: 4.8, roof: 2.4, wood: 1.6, ground: 9 }
+const tileSize = { stone: 3, flags: 2.24, roof: 3, wood: 1.5, ground: 3 }
+const textureCache = new Map()
 
-function surfaceMaterial(kind, phone, renderer, envMap) {
+function surfaceMaterial(kind, phone, renderer, envMap, round = false) {
     const loader = new THREE.TextureLoader()
-    const anisotropy = Math.min(phone ? 2 : 4, renderer.capabilities.getMaxAnisotropy())
+    const anisotropy = phone ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy())
     const load = (map, srgb) => {
-        const texture = loader.load(`${textureRoot}${kind}-${map}.webp`)
+        const url = `${textureRoot}${kind}-${map}.webp`
+        if (textureCache.has(url)) return textureCache.get(url)
+        const texture = loader.load(url)
+        textureCache.set(url, texture)
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping
         // Only the albedo pays for anisotropic filtering; relief and roughness fade at grazing angles anyway.
         if (srgb) {
@@ -67,6 +72,15 @@ function surfaceMaterial(kind, phone, renderer, envMap) {
             castleAxis = abs(normalize(mat3(modelMatrix) * castleAxis));
             vec2 castleUV = castleAxis.y > .65 ? castleWorld.xz
                 : vec2(castleAxis.x > castleAxis.z ? castleWorld.z : castleWorld.x, castleWorld.y);
+            ${round ? `
+            // Towers wrap the stone around their circumference in a whole number of tiles.
+            #ifdef USE_INSTANCING
+                if (castleAxis.y <= .65) {
+                    float castleRadius = .5 * length(instanceMatrix[0].xyz);
+                    float castleTiles = max(1., floor(6.2832 * castleRadius / ${tileSize[kind].toFixed(2)} + .5));
+                    castleUV.x = (atan(transformed.z, transformed.x) / 6.2832 + .5) * castleTiles * ${tileSize[kind].toFixed(2)};
+                }
+            #endif` : ''}
             vUv = castleUV / ${tileSize[kind].toFixed(2)};
             #ifdef USE_UV2
                 vUv2 = vUv;
@@ -74,7 +88,7 @@ function surfaceMaterial(kind, phone, renderer, envMap) {
             #include <fog_vertex>
         `)
     }
-    material.customProgramCacheKey = () => `${kind}-${phone ? 'phone' : 'pbr'}`
+    material.customProgramCacheKey = () => `${kind}-${phone ? 'phone' : 'pbr'}${round ? '-round' : ''}`
     return material
 }
 
@@ -104,6 +118,7 @@ function daylightEnvironment(renderer) {
 }
 
 export function createCastle(canvas, phone) {
+    textureCache.clear()
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.35 : 1.6))
     renderer.outputEncoding = THREE.sRGBEncoding
@@ -143,6 +158,7 @@ export function createCastle(canvas, phone) {
         plain: new THREE.MeshLambertMaterial(),
         contact: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowArt), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
         stone: surfaceMaterial('stone', phone, renderer, envMap),
+        stoneRound: surfaceMaterial('stone', phone, renderer, envMap, true),
         tiles: surfaceMaterial('flags', phone, renderer, envMap),
         roof: surfaceMaterial('roof', phone, renderer, envMap),
         wood: surfaceMaterial('wood', phone, renderer, envMap),
@@ -167,6 +183,7 @@ export function createCastle(canvas, phone) {
     function put(shape, x, y, z, w, h, d, color, material = 'plain', rx = 0, ry = 0, rz = 0) {
         if (material === 'plain' && woodTones.has(color)) material = 'wood'
         if (material === 'plain' && color === brass) material = 'metal'
+        if (material === 'stone' && shape === 'round') material = 'stoneRound'
         const key = [zone, shape, material].join('/')
         if (!batches.has(key)) batches.set(key, { zone, shape, material, items: [] })
         const batch = batches.get(key)
@@ -980,6 +997,8 @@ export function createCastle(canvas, phone) {
             scene.traverse(object => {
                 release(object.geometry)
                 release(object.material?.map)
+                release(object.material?.normalMap)
+                release(object.material?.roughnessMap)
                 release(object.material)
                 if (object.isInstancedMesh) object.dispose()
             })
