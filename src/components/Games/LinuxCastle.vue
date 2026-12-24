@@ -4,6 +4,7 @@ import { byId, halls, sources, stops, tour } from './linuxCastle/guide.mjs'
 import { blocked, bounds, floorHeight, roomAt, spawn } from './linuxCastle/level.mjs'
 import { walkRoute } from './linuxCastle/navigation.mjs'
 import { createCastle } from './linuxCastle/scene.js'
+import { clearProgress, loadProgress, saveProgress, trials } from './linuxCastle/trials.mjs'
 import './linuxCastle/castle.css'
 
 const shell = ref(null)
@@ -23,6 +24,10 @@ const touring = ref(false)
 const mapPosition = ref({ ...spawn })
 const joystick = ref({ x: 0, y: 0 })
 const error = ref('')
+const seals = ref({})
+const trialMisses = ref([])
+const trialNote = ref('')
+const goal = ref(null)
 const visited = new Set()
 const keys = new Set()
 const player = { ...spawn, yaw: 0, pitch: .04, y: 1.65 }
@@ -37,8 +42,14 @@ let observer
 let audio
 let flashTimer
 let debugPose = false
+let stride = 0
+let gait = 0
 
 const allVisited = computed(() => visitCount.value === stops.length)
+const sealCount = computed(() => Object.keys(seals.value).length)
+const goldCount = computed(() => Object.values(seals.value).filter(kind => kind === 'gold').length)
+const allSealed = computed(() => sealCount.value === stops.length)
+const trial = computed(() => plaque.value && plaque.value.entry === null ? trials[plaque.value.stop.id] : null)
 const tourStop = computed(() => byId[tour[tourIndex.value]])
 const currentPlace = computed(() => byId[place.value])
 const marker = computed(() => ({
@@ -47,8 +58,50 @@ const marker = computed(() => ({
 }))
 
 function visit(id) {
+    if (visited.has(id)) return
     visited.add(id)
     visitCount.value = visited.size
+    saveProgress(visited, seals.value)
+}
+
+function restoreProgress() {
+    const saved = loadProgress()
+    for (const id of saved.visited) if (byId[id]) visited.add(id)
+    visitCount.value = visited.size
+    seals.value = Object.fromEntries(Object.entries(saved.seals).filter(([id, kind]) => byId[id] && (kind === 'gold' || kind === 'silver')))
+}
+
+function resetProgress() {
+    clearProgress()
+    visited.clear()
+    visitCount.value = 0
+    seals.value = {}
+    for (const stop of stops) world.seal(stop.id, 'empty', true)
+    if (started.value && place.value) visit(place.value)
+    report('Progress reset. The ledger is blank again.')
+}
+
+function answerTrial(index) {
+    const { stop } = plaque.value
+    const challenge = trials[stop.id]
+    if (seals.value[stop.id] || trialMisses.value.includes(index)) return
+    if (index !== challenge.answer) {
+        trialMisses.value = [...trialMisses.value, index]
+        trialNote.value = 'Not quite. Read the plaque above once more and choose again.'
+        return
+    }
+    const kind = trialMisses.value.length ? 'silver' : 'gold'
+    seals.value = { ...seals.value, [stop.id]: kind }
+    trialNote.value = ''
+    saveProgress(visited, seals.value)
+    world.seal(stop.id, kind)
+    if (allSealed.value) {
+        ringBell()
+        report('Every seal is yours. The bells ring for the Keeper of the Kernel.')
+    } else {
+        chime(trialMisses.value.length === 0)
+        report(`${trialMisses.value.length ? 'Silver' : 'Gold'} seal of the ${stop.title} · ${sealCount.value} of ${stops.length}`)
+    }
 }
 
 function report(message) {
@@ -141,6 +194,8 @@ function localTarget() {
 
 function openPlaque(item) {
     plaque.value = item
+    trialMisses.value = []
+    trialNote.value = ''
     visit(item.stop.id)
     openPanel('plaque')
 }
@@ -154,27 +209,37 @@ function read() {
     if (item) openPlaque(item)
 }
 
-function ringBell() {
-    world.ring()
+function play(notes) {
     try {
         const Audio = window.AudioContext || window.webkitAudioContext
-        if (Audio) {
-            audio ??= new Audio()
-            if (audio.state === 'suspended') audio.resume().catch(() => {})
-            for (const [frequency, level] of [[312, .11], [503, .065], [761, .042]]) {
-                const tone = audio.createOscillator()
-                const gain = audio.createGain()
-                tone.frequency.value = frequency
-                gain.gain.setValueAtTime(level, audio.currentTime)
-                gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + 1.5)
-                tone.connect(gain).connect(audio.destination)
-                tone.start()
-                tone.stop(audio.currentTime + 1.6)
-            }
+        if (!Audio) return
+        audio ??= new Audio()
+        if (audio.state === 'suspended') audio.resume().catch(() => {})
+        for (const [frequency, level, delay = 0, length = 1.5] of notes) {
+            const tone = audio.createOscillator()
+            const gain = audio.createGain()
+            const start = audio.currentTime + delay
+            tone.frequency.value = frequency
+            gain.gain.setValueAtTime(.0001, start)
+            gain.gain.exponentialRampToValueAtTime(level, start + .012)
+            gain.gain.exponentialRampToValueAtTime(.001, start + length)
+            tone.connect(gain).connect(audio.destination)
+            tone.start(start)
+            tone.stop(start + length + .1)
         }
     } catch {
-        // The runners convey the same event if audio is unavailable.
+        // The scene conveys the same event if audio is unavailable.
     }
+}
+
+function ringBell() {
+    world.ring()
+    play([[312, .11], [503, .065], [761, .042]])
+}
+
+function chime(gold) {
+    const root = gold ? 523.25 : 440
+    play([[root, .05, 0, .7], [root * 1.25, .045, .11, .7], [root * 1.5, .04, .22, 1.1], [root * 2, gold ? .025 : .012, .33, 1.3]])
 }
 
 const demoLabel = computed(() => {
@@ -210,6 +275,7 @@ function keydown(event) {
         if (event.code === 'KeyE' && started.value) read()
         if (event.code === 'Escape' && panel.value) dismiss()
     }
+    if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') keys.add(event.code)
     if (started.value && !panel.value && movementCodes.has(event.code)) {
         event.preventDefault()
         if (touring.value) haltTour()
@@ -292,10 +358,17 @@ function move(dx, dz) {
 function manualMove(dt) {
     const side = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + joystick.value.x
     const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) - joystick.value.y
-    const speed = 5.4 * dt / Math.max(Math.hypot(side, forward), 1)
+    const push = Math.hypot(side, forward)
+    const running = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(joystick.value.x, joystick.value.y) > .96
+    const speed = (running ? 8.6 : 5.4) * dt / Math.max(push, 1)
     const sin = Math.sin(player.yaw)
     const cos = Math.cos(player.yaw)
+    const x = player.x
+    const z = player.z
     move((cos * side - sin * forward) * speed, (-sin * side - cos * forward) * speed)
+    const walked = Math.hypot(player.x - x, player.z - z)
+    stride += walked
+    gait += ((walked > .0005 ? 1 : 0) - gait) * Math.min(1, dt * 8)
 }
 
 function tourMove(dt) {
@@ -331,6 +404,19 @@ function simulate(dt) {
         const eye = floorHeight(player.x, player.z) + 1.65
         player.y += (eye - player.y) * Math.min(1, dt * 13)
     }
+    player.bob = debugPose || touring.value ? 0 : (Math.abs(Math.sin(stride * 1.15)) - .5) * .06 * gait
+}
+
+function nextGoal() {
+    let best = null
+    for (const stop of stops) {
+        if (seals.value[stop.id]) continue
+        const distance = Math.hypot(stop.plaque.x - player.x, stop.plaque.z - player.z)
+        if (!best || distance < best.distance) best = { stop, distance }
+    }
+    if (!best) return null
+    const turn = compareAngle(lookAt(best.stop.plaque.x, best.stop.plaque.z), player.yaw)
+    return { title: best.stop.title, here: place.value === best.stop.id, distance: Math.round(best.distance), turn }
 }
 
 function tick(now) {
@@ -344,6 +430,7 @@ function tick(now) {
         place.value = roomAt(player.x, player.z)
         if (started.value && place.value) visit(place.value)
         target.value = started.value ? localTarget() : null
+        goal.value = started.value ? nextGoal() : null
     }
     world.update(player, dt)
 }
@@ -351,7 +438,9 @@ function tick(now) {
 onMounted(() => {
     touch.value = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
     try {
+        restoreProgress()
         world = createCastle(canvas.value, touch.value)
+        for (const [id, kind] of Object.entries(seals.value)) world.seal(id, kind, true)
         observer = new ResizeObserver(() => world.resize(shell.value.clientWidth, shell.value.clientHeight))
         observer.observe(shell.value)
         world.resize(shell.value.clientWidth, shell.value.clientHeight)
@@ -370,7 +459,8 @@ onMounted(() => {
     animation = requestAnimationFrame(tick)
     if (import.meta.env.DEV) {
         window.__linuxCastle = {
-            state: () => ({ ...player, place: place.value, tour: tourStop.value?.id, touring: touring.value, visited: [...visited], panel: panel.value, locked: locked.value }),
+            state: () => ({ ...player, place: place.value, tour: tourStop.value?.id, touring: touring.value, visited: [...visited], seals: { ...seals.value }, goal: goal.value, panel: panel.value, locked: locked.value }),
+            info: world.info,
             visibility: world.visibility,
             finishTourLeg() {
                 for (let i = 0; i < 2200 && touring.value && !panel.value; i++) {
@@ -407,6 +497,7 @@ onBeforeUnmount(() => {
     <main ref="shell" class="castle" :class="{ 'castle-touch': touch }">
         <canvas ref="canvas" class="castle-view" tabindex="0" aria-label="First-person view of Linux Castle"
             @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="canvasUp" />
+        <div class="castle-vignette" aria-hidden="true"></div>
 
         <header class="castle-top">
             <div class="castle-brand">
@@ -434,7 +525,7 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="error" role="alert">{{ error }}</p>
             <div v-else class="castle-instruction">
-                {{ touch ? 'Left stick to walk  ·  Drag to look  ·  Tap to read' : 'WASD or arrows to walk  ·  Mouse to look  ·  E to read' }}
+                {{ touch ? 'Left stick to walk  ·  Drag to look  ·  Tap to read' : 'WASD to walk  ·  Shift to run  ·  Mouse to look  ·  E to read' }}
             </div>
         </div>
 
@@ -442,6 +533,16 @@ onBeforeUnmount(() => {
             <div class="castle-location">
                 <span aria-hidden="true">{{ currentPlace?.symbol ?? '✧' }}</span>
                 <div><strong>{{ currentPlace?.title ?? 'Inner Ward' }}</strong><small>{{ currentPlace?.subsystem ?? 'Kernel space' }}</small></div>
+            </div>
+            <div class="castle-quest" aria-live="polite">
+                <span class="castle-quest-seal" aria-hidden="true">✦</span>
+                <div>
+                    <strong>{{ sealCount }}/{{ stops.length }} seals</strong>
+                    <small v-if="allSealed">Keeper of the Kernel</small>
+                    <small v-else-if="goal?.here">Read this hall’s plaque for its trial</small>
+                    <small v-else-if="goal">Next: {{ goal.title }} · {{ goal.distance }} m
+                        <i class="castle-quest-arrow" aria-hidden="true" :style="{ transform: `rotate(${-goal.turn}rad)` }">↑</i></small>
+                </div>
             </div>
             <div class="castle-reticle" aria-hidden="true"></div>
             <div v-if="touring" class="castle-tour-progress">
@@ -475,6 +576,21 @@ onBeforeUnmount(() => {
                     <ul v-if="plaque.entry === null" class="castle-exhibits" aria-label="Exhibits in this hall">
                         <li v-for="exhibit in plaque.stop.exhibits" :key="exhibit[0]">{{ exhibit[0] }}</li>
                     </ul>
+                    <section v-if="trial" class="castle-trial" :class="{ 'trial-sealed': seals[plaque.stop.id] }" aria-label="Seal trial">
+                        <div class="castle-trial-head">
+                            <span class="castle-seal" :class="`seal-${seals[plaque.stop.id] ?? 'empty'}`" aria-hidden="true">{{ plaque.stop.symbol }}</span>
+                            <div>
+                                <strong>{{ seals[plaque.stop.id] ? `${seals[plaque.stop.id] === 'gold' ? 'Gold' : 'Silver'} seal earned` : 'Seal trial' }}</strong>
+                                <small>{{ seals[plaque.stop.id] ? trial.why : trial.question }}</small>
+                            </div>
+                        </div>
+                        <div v-if="!seals[plaque.stop.id]" class="castle-trial-options">
+                            <button v-for="(option, index) in trial.options" :key="option" type="button"
+                                :class="{ 'trial-miss': trialMisses.includes(index) }" :disabled="trialMisses.includes(index)"
+                                @click="answerTrial(index)">{{ option }}</button>
+                        </div>
+                        <p v-if="trialNote" class="castle-trial-note" role="status">{{ trialNote }}</p>
+                    </section>
                     <div class="castle-actions">
                         <button v-if="demoLabel" type="button" class="castle-primary" @click="runDemo">{{ demoLabel }}</button>
                         <button v-if="tourStop?.id === plaque.stop.id && tourIndex < tour.length - 1" type="button" class="castle-primary" @click="tourTo(tourIndex + 1)">
@@ -492,9 +608,9 @@ onBeforeUnmount(() => {
                         <div class="castle-map-spine"></div>
                         <div class="castle-map-north" aria-label="North">↑ N</div>
                         <div v-for="hall in halls" :key="hall.id" class="castle-map-room"
-                            :class="{ 'map-east': hall.side > 0, 'map-west': hall.side < 0, 'map-visited': visited.has(hall.id) }"
+                            :class="{ 'map-east': hall.side > 0, 'map-west': hall.side < 0, 'map-visited': visitCount && visited.has(hall.id), 'map-sealed': seals[hall.id] }"
                             :style="{ '--row': hall.row, '--hall-color': hall.color }">
-                            <strong>{{ hall.title }}</strong><small>{{ hall.subsystem }}</small>
+                            <strong>{{ seals[hall.id] ? '✦ ' : '' }}{{ hall.title }}</strong><small>{{ hall.subsystem }}</small>
                         </div>
                         <div class="castle-map-gate"><strong>Wicket Gate</strong><small>System call interface</small></div>
                         <div class="castle-map-town"><strong>Market Town</strong><small>User space</small></div>
@@ -505,13 +621,16 @@ onBeforeUnmount(() => {
 
                 <template v-if="panel === 'visits'">
                     <div class="castle-kicker">Visitor ledger</div>
-                    <h2>{{ allVisited ? 'Castle Surveyor' : 'Halls visited' }}</h2>
+                    <h2>{{ allSealed ? 'Keeper of the Kernel' : allVisited ? 'Castle Surveyor' : 'Halls visited' }}</h2>
+                    <p v-if="allSealed" class="castle-badge">✦ Every seal earned · {{ goldCount }} gold on the first try</p>
                     <p v-if="allVisited" class="castle-badge">✥ Completion badge · All {{ stops.length }} stops visited</p>
                     <p v-else>{{ visitCount }} of {{ stops.length }} stops visited</p>
+                    <p v-if="!allSealed">{{ sealCount }} of {{ stops.length }} seals earned. Read a hall’s main plaque and answer its trial to win the seal, gold on the first try.</p>
                     <ul class="castle-checklist">
-                        <li v-for="id in tour" :key="id" :class="{ 'visit-done': visited.has(id) }">
-                            <span :aria-label="visited.has(id) ? 'Visited' : 'Unvisited'">{{ visited.has(id) ? '✓' : '○' }}</span>
+                        <li v-for="id in tour" :key="id" :class="{ 'visit-done': visitCount && visited.has(id) }">
+                            <span :aria-label="visited.has(id) ? 'Visited' : 'Unvisited'">{{ visitCount && visited.has(id) ? '✓' : '○' }}</span>
                             <div><strong>{{ byId[id].title }}</strong><small>{{ byId[id].subsystem }}</small></div>
+                            <i v-if="seals[id]" class="castle-seal castle-seal-small" :class="`seal-${seals[id]}`" :aria-label="`${seals[id]} seal`">{{ byId[id].symbol }}</i>
                         </li>
                     </ul>
                 </template>
@@ -520,11 +639,13 @@ onBeforeUnmount(() => {
                     <div class="castle-kicker">Field notes</div>
                     <h2>About Linux Castle</h2>
                     <p>The castle represents Linux 6.x. Its paths trace examples of how subsystems cooperate, including a block-backed file read and an outbound packet. Kernel components also interact across these paths.</p>
-                    <p>On desktop use WASD or arrows, click for mouse look, E to read, and M for the map. On touch screens use the left stick, drag to look, and tap to read a nearby plaque.</p>
+                    <p>On desktop use WASD or arrows, hold Shift to run, click for mouse look, E to read, and M for the map. On touch screens use the left stick (push it to the rim to run), drag to look, and tap to read a nearby plaque.</p>
+                    <p>Each hall’s main plaque holds a seal trial. Answer it to win the hall’s seal, gold if you get it on the first try. Your visits and seals are saved in this browser.</p>
                     <h3>Fact sources</h3>
                     <ul class="castle-sources">
                         <li v-for="[label, url] in sources" :key="url"><a :href="url" target="_blank" rel="noopener noreferrer">{{ label }} ↗</a></li>
                     </ul>
+                    <div class="castle-actions"><button type="button" @click="resetProgress">Reset saved progress</button></div>
                 </template>
             </section>
         </div>

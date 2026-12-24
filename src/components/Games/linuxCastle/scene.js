@@ -17,7 +17,42 @@ function randomGenerator() {
     return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
 }
 
+function grassTexture() {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 256
+    const ctx = canvas.getContext('2d')
+    const rng = randomGenerator()
+    ctx.fillStyle = '#c9c9c0'
+    ctx.fillRect(0, 0, 256, 256)
+    for (let i = 0; i < 70; i++) {
+        const x = rng() * 256
+        const y = rng() * 256
+        const r = 18 + rng() * 46
+        const patch = ctx.createRadialGradient(x, y, 0, x, y, r)
+        const tone = rng() > .5 ? '255,247,214' : '120,128,96'
+        patch.addColorStop(0, `rgba(${tone},.16)`)
+        patch.addColorStop(1, `rgba(${tone},0)`)
+        ctx.fillStyle = patch
+        for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) {
+            ctx.save()
+            ctx.translate(dx, dy)
+            ctx.fillRect(x - r, y - r, r * 2, r * 2)
+            ctx.restore()
+        }
+    }
+    for (let i = 0; i < 9000; i++) {
+        const light = rng() > .55
+        ctx.fillStyle = light ? '#fffbe02a' : '#2c321c24'
+        ctx.fillRect(rng() * 256, rng() * 256, 1, 2 + rng() * 3)
+    }
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+    texture.anisotropy = 4
+    return texture
+}
+
 function surfaceTexture(kind) {
+    if (kind === 'grass') return grassTexture()
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 256
     const ctx = canvas.getContext('2d')
@@ -49,47 +84,252 @@ function surfaceTexture(kind) {
     return texture
 }
 
-function masonry(kind) {
-    const material = new THREE.MeshLambertMaterial({ map: surfaceTexture(kind) })
+// Desktop shading is per pixel, so torchlight pools on walls; phones keep cheaper per-vertex light.
+function surface(phone, options = {}) {
+    return phone ? new THREE.MeshLambertMaterial(options)
+        : new THREE.MeshPhongMaterial({ specular: '#17120c', shininess: 7, ...options })
+}
+
+function masonry(kind, phone) {
+    const material = surface(phone, { map: surfaceTexture(kind) })
+    const scale = { stone: '3.2', tiles: '4.8', grass: '9.0' }[kind]
     material.onBeforeCompile = shader => {
-        shader.vertexShader = 'varying vec3 castlePosition;\n' + shader.vertexShader
+        shader.vertexShader = 'varying vec3 castlePosition;\nvarying vec2 castleRise;\n' + shader.vertexShader
         shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
             vec4 castleLocal = vec4(transformed, 1.0);
+            mat4 castleInstance = mat4(1.0);
             #ifdef USE_INSTANCING
-                castleLocal = instanceMatrix * castleLocal;
+                castleInstance = instanceMatrix;
             #endif
+            castleLocal = castleInstance * castleLocal;
             castlePosition = (modelMatrix * castleLocal).xyz;
+            float castleTall = length(castleInstance[1].xyz);
+            castleRise = vec2((transformed.y + .5) * castleTall, castleTall);
             #include <project_vertex>
         `)
-        shader.fragmentShader = 'varying vec3 castlePosition;\n' + shader.fragmentShader
+        shader.fragmentShader = 'varying vec3 castlePosition;\nvarying vec2 castleRise;\n' + shader.fragmentShader
         shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
             vec3 wallAxis = abs(normalize(cross(dFdx(castlePosition), dFdy(castlePosition))));
             vec2 castleUV = wallAxis.y > .65 ? castlePosition.xz
                 : vec2(wallAxis.x > wallAxis.z ? castlePosition.z : castlePosition.x, castlePosition.y);
-            diffuseColor *= texture2D(map, castleUV / ${kind === 'stone' ? '3.2' : '4.8'});
+            diffuseColor *= texture2D(map, castleUV / ${scale});
+            ${kind === 'stone' ? `
+            // Masonry darkens where it meets the floor, a cheap stand-in for ambient occlusion.
+            if (wallAxis.y <= .65) {
+                float castleDepth = .4 * smoothstep(.45, 1.7, castleRise.y);
+                diffuseColor.rgb *= mix(1. - castleDepth, 1., smoothstep(0., 1.15, castleRise.x));
+            }` : ''}
         `)
     }
-    material.customProgramCacheKey = () => kind
+    material.customProgramCacheKey = () => kind + (phone ? '-phone' : '')
     return material
+}
+
+function glowTexture() {
+    const art = document.createElement('canvas')
+    art.width = art.height = 64
+    const ctx = art.getContext('2d')
+    const glow = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+    glow.addColorStop(0, '#fff3d6')
+    glow.addColorStop(.18, '#ffc779c8')
+    glow.addColorStop(.45, '#ff9a4240')
+    glow.addColorStop(1, '#ff8a3000')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, 64, 64)
+    return new THREE.CanvasTexture(art)
+}
+
+// Flickering halos for torches and drifting dust, drawn as camera-facing points in one call per hall.
+function sparkMaterial(map, size, drift) {
+    return new THREE.ShaderMaterial({
+        uniforms: { map: { value: map }, time: { value: 0 }, scale: { value: 400 }, size: { value: size }, fade: { value: 1 } },
+        vertexShader: `
+            attribute float seed;
+            uniform float time;
+            uniform float scale;
+            uniform float size;
+            varying float shimmer;
+            void main() {
+                vec3 p = position;
+                ${drift ? `
+                p.x += sin(time * .23 + seed * 17.) * .55;
+                p.y += sin(time * .17 + seed * 31.) * .45;
+                p.z += cos(time * .19 + seed * 11.) * .55;
+                shimmer = .45 + .55 * sin(time * 1.3 + seed * 40.);` : `
+                shimmer = .82 + .1 * sin(time * 13. + seed * 40.) + .08 * sin(time * 23. + seed * 9.);`}
+                vec4 view = modelViewMatrix * vec4(p, 1.);
+                gl_Position = projectionMatrix * view;
+                gl_PointSize = size * scale * (${drift ? '1.' : 'shimmer'}) / max(.2, -view.z);
+            }`,
+        fragmentShader: `
+            uniform sampler2D map;
+            uniform float fade;
+            varying float shimmer;
+            void main() {
+                vec4 tone = texture2D(map, gl_PointCoord);
+                gl_FragColor = vec4(tone.rgb * tone.a * ${drift ? 'shimmer * .55' : 'shimmer'} * fade, 1.);
+            }`,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+    })
+}
+
+function shaftTexture() {
+    const art = document.createElement('canvas')
+    art.width = 64
+    art.height = 256
+    const ctx = art.getContext('2d')
+    const image = ctx.createImageData(64, 256)
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 64; x++) {
+        const along = 1 - y / 255
+        const across = Math.sin(Math.PI * x / 63)
+        const strength = Math.pow(along, 1.6) * Math.pow(across, 1.8) * (.9 + .1 * Math.sin(x * .9))
+        const index = (y * 64 + x) * 4
+        image.data[index] = 255 * strength
+        image.data[index + 1] = 236 * strength
+        image.data[index + 2] = 196 * strength
+        image.data[index + 3] = 255
+    }
+    ctx.putImageData(image, 0, 0)
+    return new THREE.CanvasTexture(art)
+}
+
+function glassTexture(top, bottom) {
+    const art = document.createElement('canvas')
+    art.width = 128
+    art.height = 256
+    const ctx = art.getContext('2d')
+    const light = ctx.createLinearGradient(0, 0, 0, 256)
+    light.addColorStop(0, top)
+    light.addColorStop(1, bottom)
+    ctx.fillStyle = light
+    ctx.fillRect(0, 0, 128, 256)
+    const rng = randomGenerator()
+    for (let row = 0; row < 8; row++) for (let col = 0; col < 4; col++) {
+        ctx.fillStyle = `rgba(255,255,255,${.04 + rng() * .14})`
+        ctx.fillRect(col * 32, row * 32, 32, 32)
+    }
+    ctx.strokeStyle = '#3a2d22b0'
+    ctx.lineWidth = 3
+    for (let i = -8; i < 12; i++) {
+        ctx.beginPath()
+        ctx.moveTo(i * 32, 0)
+        ctx.lineTo(i * 32 + 256, 256)
+        ctx.moveTo(i * 32 + 256, 0)
+        ctx.lineTo(i * 32, 256)
+        ctx.stroke()
+    }
+    const texture = new THREE.CanvasTexture(art)
+    texture.encoding = THREE.sRGBEncoding
+    return texture
+}
+
+function sealTexture(symbol, kind) {
+    const art = document.createElement('canvas')
+    art.width = art.height = 128
+    const ctx = art.getContext('2d')
+    const tones = {
+        empty: ['#a8957a', '#8a7861', '#6d5d4b', '#5d4e3e'],
+        silver: ['#fbfbf4', '#c2c5c2', '#7f8484', '#4c5050'],
+        gold: ['#fff0b8', '#e4ad45', '#a66b1c', '#5d3a10'],
+    }[kind]
+    const disc = ctx.createRadialGradient(46, 40, 4, 64, 64, 62)
+    disc.addColorStop(0, tones[0])
+    disc.addColorStop(.55, tones[1])
+    disc.addColorStop(1, tones[2])
+    ctx.fillStyle = disc
+    ctx.beginPath()
+    ctx.arc(64, 64, 62, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = tones[3]
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.arc(64, 64, 50, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.fillStyle = tones[3]
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold 58px Georgia'
+    ctx.fillText(symbol, 64, 67)
+    const texture = new THREE.CanvasTexture(art)
+    texture.encoding = THREE.sRGBEncoding
+    return texture
 }
 
 export function createCastle(canvas, phone) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, powerPreference: 'high-performance' })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.35 : 1.6))
     renderer.outputEncoding = THREE.sRGBEncoding
-    const skyColor = '#b7d5df'
+    const shadows = !phone
+    renderer.shadowMap.enabled = shadows
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    const skyColor = '#bdd8df'
     const scene = new THREE.Scene()
     scene.background = new THREE.Color(skyColor)
     scene.fog = new THREE.Fog(skyColor, 120, 440)
     const camera = new THREE.PerspectiveCamera(phone ? 66 : 62, 1, .08, 420)
     camera.rotation.order = 'YXZ'
 
-    scene.add(new THREE.HemisphereLight('#f4efd9', '#9e877d', .73))
-    const sunlight = new THREE.DirectionalLight('#ffe3bc', .84)
-    sunlight.position.set(-25, 33, 19)
-    scene.add(sunlight)
-    const localLight = new THREE.PointLight('#ffad61', 1.1, 6.5, 2)
-    scene.add(localLight)
+    scene.add(new THREE.HemisphereLight('#f6efda', '#8f7a6c', shadows ? .64 : .73))
+    const sunlight = new THREE.DirectionalLight('#ffe1b3', shadows ? .98 : .84)
+    const sunDirection = new THREE.Vector3(-25, 33, 19).normalize()
+    sunlight.position.copy(sunDirection).multiplyScalar(80)
+    scene.add(sunlight, sunlight.target)
+    const shadowReach = 34
+    if (shadows) {
+        sunlight.castShadow = true
+        sunlight.shadow.mapSize.set(2048, 2048)
+        Object.assign(sunlight.shadow.camera, { left: -shadowReach, right: shadowReach, top: shadowReach, bottom: -shadowReach, near: 20, far: 150 })
+        sunlight.shadow.camera.updateProjectionMatrix()
+        sunlight.shadow.bias = -.0007
+        sunlight.shadow.normalBias = .035
+    }
+    const torchLights = Array.from({ length: phone ? 1 : 3 }, () => {
+        const light = new THREE.PointLight('#ffa957', 0, phone ? 6.5 : 9, 2)
+        scene.add(light)
+        return light
+    })
+
+    // A gradient dome with a soft sun replaces the flat backdrop; its horizon matches the fog.
+    const linear = hex => new THREE.Color(hex).convertSRGBToLinear()
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(390, 32, 16), new THREE.ShaderMaterial({
+        uniforms: {
+            zenith: { value: linear('#5f9cc8') },
+            horizon: { value: linear(skyColor) },
+            glow: { value: linear('#fff1cf') },
+            sun: { value: sunDirection },
+        },
+        vertexShader: `
+            varying vec3 direction;
+            void main() {
+                direction = normalize((modelMatrix * vec4(position, 1.)).xyz - cameraPosition);
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+            }`,
+        fragmentShader: `
+            uniform vec3 zenith;
+            uniform vec3 horizon;
+            uniform vec3 glow;
+            uniform vec3 sun;
+            varying vec3 direction;
+            void main() {
+                vec3 ray = normalize(direction);
+                float height = max(ray.y, 0.);
+                vec3 color = mix(horizon, zenith, pow(height, .62));
+                float facing = max(dot(ray, sun), 0.);
+                color += glow * (pow(facing, 7.) * .22 + pow(facing, 90.) * .45 + smoothstep(.9994, .9997, facing) * 2.2);
+                gl_FragColor = vec4(color, 1.);
+                #include <tonemapping_fragment>
+                #include <encodings_fragment>
+            }`,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+    }))
+    sky.renderOrder = -1
+    sky.frustumCulled = false
+    scene.add(sky)
 
     const shadowArt = document.createElement('canvas')
     shadowArt.width = shadowArt.height = 64
@@ -107,15 +347,24 @@ export function createCastle(canvas, phone) {
         cone: new THREE.ConeGeometry(.5, 1, 12),
         ball: new THREE.IcosahedronGeometry(.5, 1),
         ring: new THREE.TorusGeometry(.38, .065, 7, 24),
+        coin: new THREE.CylinderGeometry(.5, .5, 1, 36),
     }
     const materials = {
-        plain: new THREE.MeshLambertMaterial(),
+        plain: surface(phone),
         contact: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowArt), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
-        stone: masonry('stone'),
-        tiles: masonry('tiles'),
-        amber: new THREE.MeshBasicMaterial({ color: '#ffd48a' }),
-        flame: new THREE.MeshBasicMaterial({ color: '#ffae58' }),
+        stone: masonry('stone', phone),
+        tiles: masonry('tiles', phone),
+        grass: masonry('grass', phone),
+        amber: new THREE.MeshBasicMaterial({ color: '#ffd48a', toneMapped: false }),
+        flame: new THREE.MeshBasicMaterial({ color: '#ffae58', toneMapped: false }),
+        shaft: new THREE.MeshBasicMaterial({ map: shaftTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false }),
     }
+    const unlit = new Set(['contact', 'amber', 'flame', 'shaft'])
+    const glow = glowTexture()
+    const sparks = []
+    const coolGlass = glassTexture('#f4fbf6', '#8fbcc4')
+    const warmGlass = glassTexture('#fff3cf', '#d59d58')
+    const seals = new Map()
     const rng = randomGenerator()
     const stamp = new THREE.Object3D()
     const tint = new THREE.Color()
@@ -128,15 +377,18 @@ export function createCastle(canvas, phone) {
     let zone = 'outside'
     let parent = scene
 
-    function put(shape, x, y, z, w, h, d, color, material = 'plain', rx = 0, ry = 0, rz = 0) {
+    function putMatrix(shape, matrix, color, material) {
         const key = [zone, shape, material].join('/')
         if (!batches.has(key)) batches.set(key, { zone, shape, material, items: [] })
-        const batch = batches.get(key)
+        batches.get(key).items.push({ matrix, color })
+    }
+
+    function put(shape, x, y, z, w, h, d, color, material = 'plain', rx = 0, ry = 0, rz = 0) {
         stamp.position.set(x, y, z)
         stamp.scale.set(w, h, d)
         stamp.rotation.set(rx, ry, rz)
         stamp.updateMatrix()
-        batch.items.push({ matrix: stamp.matrix.clone(), color })
+        putMatrix(shape, stamp.matrix.clone(), color, material)
     }
 
     function contact(x, y, z, w, d) {
@@ -152,6 +404,7 @@ export function createCastle(canvas, phone) {
 
     function movingMesh(shape, color, sx, sy, sz, x, y, z, owner) {
         const mesh = new THREE.Mesh(geometries[shape], new THREE.MeshLambertMaterial({ color }))
+        mesh.castShadow = shadows
         mesh.scale.set(sx, sy, sz)
         mesh.position.set(x, y, z)
         owner.add(mesh)
@@ -161,29 +414,39 @@ export function createCastle(canvas, phone) {
     function label(lines, x, y, z, width, angle = 0, style = 'wood') {
         const cacheKey = [style, ...lines].join('|')
         if (!textures.has(cacheKey)) {
+            // Signs draw at twice their old resolution so they stay legible across a hall.
             const art = document.createElement('canvas')
-            art.width = 512
-            art.height = lines.length === 1 ? 108 : 64 + 49 * lines.length
+            art.width = 1024
+            art.height = 2 * (lines.length === 1 ? 108 : 64 + 49 * lines.length)
             const ctx = art.getContext('2d')
-            ctx.fillStyle = style === 'paper' ? '#e7cca0' : '#34251e'
+            const board = ctx.createLinearGradient(0, 0, 0, art.height)
+            board.addColorStop(0, style === 'paper' ? '#efd8af' : '#3d2b22')
+            board.addColorStop(1, style === 'paper' ? '#dfc193' : '#2c1f18')
+            ctx.fillStyle = board
             ctx.fillRect(0, 0, art.width, art.height)
-            ctx.strokeStyle = style === 'paper' ? '#976936' : '#bd925c'
-            ctx.lineWidth = 4
-            ctx.strokeRect(10, 10, art.width - 20, art.height - 20)
+            ctx.strokeStyle = style === 'paper' ? '#976936' : '#c99a5e'
+            ctx.lineWidth = 8
+            ctx.strokeRect(20, 20, art.width - 40, art.height - 40)
+            ctx.lineWidth = 2
+            ctx.strokeRect(34, 34, art.width - 68, art.height - 68)
             ctx.textAlign = 'center'
             ctx.textBaseline = 'middle'
             lines.forEach((line, index) => {
-                ctx.font = index === 0 ? 'bold 39px Georgia' : '26px Georgia'
+                ctx.font = index === 0 ? 'bold 78px Georgia' : '52px Georgia'
                 ctx.fillStyle = style === 'paper' ? '#37261b' : index === 0 ? '#ffe5ab' : '#e2c5a2'
-                ctx.fillText(line, 256, art.height / 2 + (index - (lines.length - 1) / 2) * 45, 466)
+                ctx.shadowColor = style === 'paper' ? 'transparent' : '#0008'
+                ctx.shadowOffsetY = 3
+                ctx.shadowBlur = 4
+                ctx.fillText(line, 512, art.height / 2 + (index - (lines.length - 1) / 2) * 90, 920)
             })
             const texture = new THREE.CanvasTexture(art)
             texture.encoding = THREE.sRGBEncoding
+            texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
             textures.set(cacheKey, texture)
         }
         const map = textures.get(cacheKey)
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width * map.image.height / 512),
-            new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide }))
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width * map.image.height / 1024),
+            new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, toneMapped: false }))
         mesh.position.set(x, y, z)
         mesh.rotation.y = angle
         parent.add(mesh)
@@ -222,6 +485,7 @@ export function createCastle(canvas, phone) {
         const uv = geometry.attributes.uv
         for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + .5, uv.getY(i) + .5)
         const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide }))
+        mesh.receiveShadow = shadows
         mesh.position.set(x, y, z)
         mesh.scale.set(width, height, 1)
         mesh.rotation.y = angle
@@ -350,7 +614,7 @@ export function createCastle(canvas, phone) {
 
     for (const door of doors) arch(door)
     function terrain(left, right, top, bottom) {
-        box((left + right) / 2, -.16, (top + bottom) / 2, right - left, .27, bottom - top, '#747e50')
+        box((left + right) / 2, -.16, (top + bottom) / 2, right - left, .27, bottom - top, '#7d8a55', 'grass')
     }
     terrain(-89, -26, -174, 64)
     terrain(-9, 89, -174, 64)
@@ -383,6 +647,8 @@ export function createCastle(canvas, phone) {
     label(['RETURN WICKET'], 2.22, 1.73, 14.5, 1.4, -Math.PI / 2)
     label(['PRIVILEGE BOUNDARY'], 2.25, 1.8, 10.7, 1.65, -Math.PI / 2)
     label(['MARKET TOWN', 'USER SPACE'], 3.07, 1.47, 29.9, 1.83, -.31)
+    medallion('town', -1.05, 6.6, 15.52, 0)
+    medallion('gate', 1.05, 6.6, 15.52, 0)
     box(3.07, .72, 29.83, .14, 1.46, .14, dark)
 
     for (const home of homes) {
@@ -591,6 +857,38 @@ export function createCastle(canvas, phone) {
         label([name], x, y + (id === 'scheduler' ? 2.15 : 2.36), signZ, 2.47, angle)
     }
 
+    function sparkle(points, size, drift) {
+        if (!points.length) return
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(points.flat(), 3))
+        geometry.setAttribute('seed', new THREE.Float32BufferAttribute(points.map(() => rng()), 1))
+        const cloud = new THREE.Points(geometry, sparkMaterial(glow, size, drift))
+        cloud.frustumCulled = false
+        cloud.userData.zone = zone
+        parent.add(cloud)
+        sparks.push(cloud)
+    }
+
+    // Each stop has a seal medallion: dull stone until its trial is passed, then gold or silver.
+    function medallion(id, x, y, z, angle) {
+        const symbol = byId[id].symbol
+        const face = new THREE.MeshBasicMaterial({ map: sealTexture(symbol, 'empty'), toneMapped: false })
+        const rim = new THREE.MeshLambertMaterial({ color: '#7a6a55' })
+        const disc = new THREE.Mesh(geometries.coin, [rim, face, rim])
+        disc.scale.set(.82, .09, .82)
+        const holder = new THREE.Group()
+        holder.position.set(x, y, z)
+        holder.rotation.y = angle
+        disc.rotation.x = Math.PI / 2
+        holder.add(disc)
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: '#ffd27a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, toneMapped: false }))
+        halo.scale.set(1.9, 1.9, 1)
+        halo.position.z = -.03
+        holder.add(halo)
+        parent.add(holder)
+        seals.set(id, { symbol, face, rim, disc, halo, kind: 'empty', pop: 0 })
+    }
+
     function blindArcade(x, z, y, height, color, side) {
         const arch = new THREE.Shape()
         arch.moveTo(-.66, 0)
@@ -600,10 +898,21 @@ export function createCastle(canvas, phone) {
         arch.quadraticCurveTo(-.66, height - .29, -.66, height - .78)
         arch.closePath()
         const geometry = new THREE.ShapeGeometry(arch, 8)
-        const aperture = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }))
+        const uv = geometry.attributes.uv
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) + .66) / 1.32, uv.getY(i) / height)
+        const aperture = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: color === 'cool' ? coolGlass : warmGlass, side: THREE.DoubleSide, toneMapped: false }))
         aperture.position.set(x, y, z)
         aperture.rotation.y = -side * Math.PI / 2
         parent.add(aperture)
+        // A soft beam falls from each window into the hall.
+        const reach = 7.5
+        const fall = new THREE.Vector3(-side * 1, -.62, 0).normalize()
+        const across = new THREE.Vector3(0, 0, 1)
+        const normal = new THREE.Vector3().crossVectors(across, fall)
+        const beam = new THREE.Matrix4().makeBasis(across.multiplyScalar(1.6), fall.clone().multiplyScalar(-reach), normal)
+        const middle = new THREE.Vector3(x, y + height * .62, z).addScaledVector(fall, reach / 2)
+        beam.setPosition(middle)
+        putMatrix('plane', beam, color === 'cool' ? '#3d4a4c' : '#4a3d2c', 'shaft')
         box(x, y - .015, z, .23, .12, 1.66, pale, 'stone')
         box(x - side * .044, y + height * .36, z, .075, height * .72, .075, brass)
         box(x - side * .044, y + height * .42, z, .075, .072, 1.23, brass)
@@ -640,7 +949,7 @@ export function createCastle(canvas, phone) {
         const grand = hall.id === 'scheduler' || hall.id === 'irq' || hall.id === 'network'
         const height = grand ? 3.25 : 1.85
         for (const offset of [-5.25, -2.79, 2.79, 5.25]) {
-            blindArcade(rear, z + offset, rearFloor + (grand ? 1.9 : 2.15), height, offset > 0 ? '#59797d' : '#756651', side)
+            blindArcade(rear, z + offset, rearFloor + (grand ? 1.9 : 2.15), height, offset > 0 ? 'cool' : 'warm', side)
         }
         for (const offset of [-6.5, -4.0, 4.0, 6.5]) {
             box(rear - side * .17, (rearFloor + top) / 2, z + offset, .58, top - rearFloor, .48, base, 'stone')
@@ -672,6 +981,14 @@ export function createCastle(canvas, phone) {
             torch(px, floorHeight(px, z + v) + 2.25, z + v)
         }
         hall.exhibitPoints.forEach((point, index) => exhibit(hall, point, index))
+        medallion(hall.id, side * 8.66, Math.min(top - .5, 5.12), z, -side * Math.PI / 2)
+        const motes = []
+        for (let i = 0; i < (phone ? 26 : 70); i++) {
+            const u = 2 + rng() * (depth - 4)
+            const px = side * (9 + u)
+            motes.push([px, floorHeight(px, z) + .5 + rng() * (top - 1.5), z + (rng() - .5) * 13])
+        }
+        sparkle(motes, .045, true)
         if (hall.id === 'scheduler') {
             const head = side * 23.4
             contact(head, .004, z, 3.4, 5.2)
@@ -792,6 +1109,20 @@ export function createCastle(canvas, phone) {
     actor('#ae7847', true, [[13.2, -146.3], [12.2, -146.3], [8, -147], [0, -147], [0, -122], [0, -97], [0, -72], [0, -47], [0, -22], [0, 11], [0, 30]],
         52, .09, 'boot', 'pid')
 
+    const flames = new Map()
+    for (const { torch } of effects) {
+        if (!torch) continue
+        if (!flames.has(torch.zone)) flames.set(torch.zone, [])
+        flames.get(torch.zone).push([torch.x, torch.y - .02, torch.z])
+    }
+    for (const [name, points] of flames) {
+        zone = name
+        parent = groups.get(name) ?? scene
+        sparkle(points, .95, false)
+    }
+    zone = 'outside'
+    parent = scene
+
     for (const batch of batches.values()) {
         const { shape, material, items } = batch
         const mesh = new THREE.InstancedMesh(geometries[shape], materials[material], items.length)
@@ -800,11 +1131,15 @@ export function createCastle(canvas, phone) {
             mesh.setColorAt(i, tint.set(color))
         })
         mesh.frustumCulled = false
+        const scenery = batch.zone === 'hills' || batch.zone === 'clouds'
+        mesh.castShadow = shadows && !scenery && !unlit.has(material) && shape !== 'plane'
+        mesh.receiveShadow = shadows && !scenery && !unlit.has(material)
         const group = groups.get(batch.zone)
         if (group) group.add(mesh)
         else scene.add(mesh)
     }
 
+    const drawing = new THREE.Vector2()
     let bellTime = -10
     let raised = false
     let lamps = true
@@ -856,26 +1191,64 @@ export function createCastle(canvas, phone) {
             for (const { leaf, sign } of model.leaves) leaf.rotation.y = sign * model.open * (Math.PI / 2 + .08)
         }
         animateActors(player, dt)
+        for (const seal of seals.values()) {
+            if (seal.pop <= 0) continue
+            seal.pop = Math.max(0, seal.pop - dt * .55)
+            const burst = Math.sin(Math.min(1, (1 - seal.pop) * 2.4) * Math.PI)
+            seal.disc.scale.set(.82 * (1 + burst * .45), .09, .82 * (1 + burst * .45))
+            seal.disc.rotation.y = seal.pop * Math.PI * 4
+            seal.halo.material.opacity = .2 + seal.pop * .8
+            seal.halo.scale.setScalar(1.9 + seal.pop * 3)
+        }
         if (!render) return
-        let closest
-        let torchDistance = 6.5
+        const nearby = []
         for (const { torch } of effects) {
             if (!torch || (!lamps && torch.zone === 'power')) continue
             const distance = Math.hypot(torch.x - player.x, torch.z - player.z)
-            if (distance < torchDistance) {
-                closest = torch
-                torchDistance = distance
-            }
+            if (distance < 11) nearby.push({ torch, distance })
         }
-        localLight.intensity = closest ? 1.05 + Math.sin(time * 10) * .13 : 0
-        if (closest) localLight.position.set(closest.x, closest.y, closest.z)
+        nearby.sort((a, b) => a.distance - b.distance)
+        torchLights.forEach((light, index) => {
+            const flame = nearby[index]?.torch
+            light.intensity = flame ? (phone ? 1.05 : 1.35) * (1 + Math.sin(time * 10 + index * 2.1) * .07 + Math.sin(time * 23 + index) * .05) : 0
+            if (flame) light.position.set(flame.x, flame.y + .1, flame.z)
+        })
         for (const hall of halls) {
             const group = groups.get(hall.id)
             group.visible = Math.abs(hall.z - player.z) < (phone ? 53 : 82)
         }
-        camera.position.set(player.x, player.y ?? floorHeight(player.x, player.z) + 1.65, player.z)
+        const pixels = renderer.getDrawingBufferSize(drawing).y
+        for (const cloud of sparks) {
+            cloud.material.uniforms.time.value = time
+            cloud.material.uniforms.scale.value = pixels * camera.projectionMatrix.elements[5] / 2
+            if (cloud.userData.zone === 'power') cloud.visible = lamps
+        }
+        camera.position.set(player.x, (player.y ?? floorHeight(player.x, player.z) + 1.65) + (player.bob ?? 0), player.z)
         camera.rotation.set(player.pitch, player.yaw, 0)
+        sky.position.copy(camera.position)
+        if (shadows) {
+            // Keep the shadow map centered on the visitor, snapped to whole texels so edges do not crawl.
+            const texel = shadowReach * 2 / sunlight.shadow.mapSize.x
+            const centerX = Math.round(player.x / texel) * texel
+            const centerZ = Math.round(player.z / texel) * texel
+            sunlight.target.position.set(centerX, 0, centerZ)
+            sunlight.position.set(centerX, 0, centerZ).addScaledVector(sunDirection, 80)
+        }
         renderer.render(scene, camera)
+    }
+
+    function stampSeal(id, kind, instant) {
+        const seal = seals.get(id)
+        if (!seal || seal.kind === kind) return
+        seal.kind = kind
+        seal.face.map.dispose()
+        seal.face.map = sealTexture(seal.symbol, kind)
+        seal.face.needsUpdate = true
+        seal.rim.color.set({ gold: '#c48a2c', silver: '#a3a6a3', empty: '#7a6a55' }[kind])
+        seal.halo.material.color.set(kind === 'gold' ? '#ffd27a' : '#e6f1ff')
+        seal.halo.material.opacity = kind === 'empty' ? 0 : .2
+        seal.disc.scale.set(.82, .09, .82)
+        seal.pop = instant || kind === 'empty' ? 0 : 1
     }
 
     function sceneryBounds(zone) {
@@ -914,6 +1287,10 @@ export function createCastle(canvas, phone) {
             renderer.setSize(w, h, false)
         },
         doorOpenness: id => doorModels.get(id)?.open ?? 1,
+        seal(id, kind = 'gold', instant = false) {
+            stampSeal(id, kind, instant)
+        },
+        ...(import.meta.env.DEV ? { info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, shadows }) } : {}),
         ring() {
             bellTime = time
         },
